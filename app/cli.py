@@ -64,6 +64,7 @@ async def cmd_ask(cfg, args) -> int:
         result = await iface.chat(
             [{"role": "user", "content": args.prompt}],
             num_predict=args.max_tokens,
+            think=args.reasoning,
         )
         _print_answer(result, show_stats=not args.no_stats, show_reasoning=args.reasoning)
     return 0
