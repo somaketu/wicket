@@ -172,3 +172,22 @@ async def test_structured_fails_after_retries(app_config) -> None:
     bad = make_chat_chunks(["no json here"])
     with pytest.raises(OllamaError, match="valid JSON"):
         await run_structured([bad, bad], app_config)
+
+
+def test_split_reasoning_with_markdown_sections() -> None:
+    text = (
+        "# Technical Analysis & Reasoning\n"
+        "Evaluate SMBv1 exposure.\n\n"
+        "# Final Response\n"
+        "SMBv1 allows unauthenticated RCE."
+    )
+    answer, trace = split_reasoning(text)
+    assert answer == "SMBv1 allows unauthenticated RCE."
+    assert trace == "Evaluate SMBv1 exposure."
+
+
+def test_default_options_includes_repeat_penalty(app_config) -> None:
+    client = AsyncOllamaClient("http://x")
+    iface = ModelInterface(client, app_config.ollama)
+    opts = iface.default_options()
+    assert opts["repeat_penalty"] == app_config.ollama.repeat_penalty
