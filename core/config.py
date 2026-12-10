@@ -39,6 +39,7 @@ class OllamaConfig(BaseModel):
     keep_alive: str
     temperature: float = Field(ge=0.0, le=2.0)
     top_p: float = Field(gt=0.0, le=1.0)
+    repeat_penalty: float = Field(default=1.15, ge=0.5, le=2.0)
 
 
 class BenchmarkConfig(BaseModel):
