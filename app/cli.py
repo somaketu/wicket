@@ -107,7 +107,7 @@ def cmd_doctor(cfg, args) -> int:
 
 
 def cmd_benchmark(cfg, args) -> int:
-    from scripts import bench
+    from scripts import benchmark as bench
 
     out = args.out or str(Path(__file__).resolve().parent.parent / "logs" / "benchmark_report.json")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
