@@ -254,6 +254,7 @@ class AsyncOllamaClient:
         messages: Sequence[Mapping[str, str]],
         *,
         options: Mapping[str, Any] | None = None,
+        think: bool | None = None,
     ) -> AsyncIterator[StreamEvent]:
         """Stream a chat completion (`POST /api/chat`, stream=true).
 
@@ -267,6 +268,8 @@ class AsyncOllamaClient:
             "stream": True,
             "keep_alive": self._keep_alive,
         }
+        if think is not None:
+            payload["think"] = think
         if options:
             payload["options"] = dict(options)
 
@@ -316,6 +319,7 @@ class AsyncOllamaClient:
         messages: Sequence[Mapping[str, str]],
         *,
         options: Mapping[str, Any] | None = None,
+        think: bool | None = None,
     ) -> tuple[str, str, GenerationStats]:
         """Non-streaming convenience over chat_stream.
 
@@ -324,7 +328,7 @@ class AsyncOllamaClient:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         stats = GenerationStats()
-        async for ev in self.chat_stream(model, messages, options=options):
+        async for ev in self.chat_stream(model, messages, options=options, think=think):
             content_parts.append(ev.content_delta)
             reasoning_parts.append(ev.reasoning_delta)
             if ev.done and ev.stats is not None:
@@ -384,7 +388,7 @@ def _to_stream_event(event: Mapping[str, Any]) -> StreamEvent:
     # is handled by core.model_interface.split_reasoning, not here.
     return StreamEvent(
         content_delta=str(event.get("response", "") or msg.get("content", "") or ""),
-        reasoning_delta=str(msg.get("reasoning", "") or ""),
+        reasoning_delta=str(msg.get("thinking") or msg.get("reasoning") or ""),
         done=done,
         stats=stats,
         raw=dict(event),
