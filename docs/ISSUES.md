@@ -148,3 +148,12 @@ Template:
 - Fix: removed `python-source` from `rust/wicket-scope/pyproject.toml` and built with `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 maturin develop --release --features python` for Python 3.14.
 - Prevention: omit `python-source` in pure-Rust PyO3 crates.
 - Status: CLOSED
+
+## ISSUE-015 app/cli.py: cmd_benchmark imported nonexistent scripts.bench instead of scripts.benchmark
+- Date: 2026-12-11
+- Component: app/cli.py
+- Symptom: `ImportError: cannot import name 'bench' from 'scripts'` when running `python3 -m app.cli benchmark`.
+- Root cause: `cmd_benchmark` imported `from scripts import bench`, whereas the module file is `scripts/benchmark.py`.
+- Fix: changed the import in `app/cli.py` to `from scripts import benchmark as bench`.
+- Prevention: run all CLI subcommands (`model`, `ask`, `structured`, `benchmark`) during Phase 1 smoke tests.
+- Status: CLOSED
