@@ -1,0 +1,33 @@
+# Rust
+rust/wicket-scope/target/
+rust/wicket-scope/dist/
+*.so
+
+# Go
+go/wicket-normalize/nmapnorm
+go/wicket-normalize/*.test
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Runtime artifacts
+logs/
+models/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+storage/evidence/
+.env
+
+# SQLite WAL sidecars, PyO3 compiled extensions & evidence
+*.db-wal
+*.db-shm
+*.so
+storage/evidence/
+.env

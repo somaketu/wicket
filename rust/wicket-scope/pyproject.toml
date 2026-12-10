@@ -1,0 +1,17 @@
+# maturin build config for the WICKET Rust->Python bridge.
+# Build:  maturin develop --release --features python   (inside the project venv)
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "wicket-scope"
+version = "0.1.0"
+description = "WICKET security core: scope enforcement, approval-binding hashes, audit chain"
+requires-python = ">=3.10"
+
+[tool.maturin]
+# python.rs is compiled only when the 'python' cargo feature is on;
+# maturin enables it automatically for this layout.
+manifest = "Cargo.toml"
+python-source = "."

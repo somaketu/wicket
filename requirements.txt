@@ -1,0 +1,12 @@
+# Core runtime dependencies (Phase 1)
+httpx>=0.27,<0.29        # async HTTP client for the local Ollama REST API
+pydantic>=2.7,<3         # typed config + structured output validation
+PyYAML>=6.0,<7           # config / policy files
+
+# Dev / test dependencies
+pytest>=8
+pytest-asyncio>=0.23
+ruff>=0.5                # lint + format
+
+# Model import helper (scripts/import_model.sh)
+huggingface_hub[cli]>=0.23

@@ -1,0 +1,17 @@
+# Deliberate, documented exceptions for this project:
+# - BLE001: blind catches only at CLI/IO boundaries with user-facing errors.
+# - PLW1510: subprocess.run calls always check the returncode manually.
+# - S110: best-effort metadata reads where silence is the correct behavior.
+# - PYI034: __aenter__ returns AsyncOllamaClient for explicitness.
+# - PLC0415: CLI handlers import lazily so --help stays fast and import-light.
+line-length = 100
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PL", "RUF"]
+ignore = ["BLE001", "PLW1510", "S110", "PYI034", "PLC0415"]
+
+[lint.per-file-ignores]
+"tests/*" = ["PLR2004", "SIM117", "E402"]   # conftest puts repo root on sys.path first
+"scripts/*" = ["PLR0912", "E402"]   # scripts insert the repo root into sys.path first
+"app/*" = ["E402"]

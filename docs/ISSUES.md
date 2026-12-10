@@ -1,0 +1,123 @@
+# WICKET Issue & Bug Log (the memory you asked for)
+
+Rule: **every bug, build failure, or environment issue we hit gets an entry
+here** - symptom, root cause, fix, and prevention. No issue is "wasted" if it
+is written down. Entries are append-only; a closed issue can be reopened but
+its text is never rewritten (same philosophy as the audit chain).
+
+How to log: copy the template, next sequential ID, newest at the bottom.
+Statuses: `OPEN` / `CLOSED` / `WONTFIX`.
+
+Template:
+
+```
+## ISSUE-NNN <short title>
+- Date: YYYY-MM-DD
+- Component: <module / tool / environment>
+- Symptom: <what you saw, with the exact error text>
+- Root cause: <why>
+- Fix: <what changed>
+- Prevention: <test, lint, or procedure that stops it recurring>
+- Status: OPEN|CLOSED|WONTFIX
+```
+
+---
+
+## ISSUE-001 doctor: check functions had inconsistent signatures
+- Date: 2026-12-11
+- Component: scripts/doctor.py
+- Symptom: `doctor failed: check_platform() takes 0 positional arguments but 1 was given` (exit 2) when running `python3 scripts/doctor.py`.
+- Root cause: the `CHECKS` registry calls every check as `fn(cfg)`, but three functions (`check_platform`, `check_memory`, `check_disk`, `check_ollama_binary`, `check_cuda_wsl`) were defined without the `cfg` parameter.
+- Fix: gave every check the uniform signature `(cfg: AppConfig) -> CheckResult`.
+- Prevention: type alias `CheckFn = Callable[[AppConfig], CheckResult]` on the `CHECKS` registry so a wrong signature is now a static type/lint error, not a runtime crash.
+- Status: CLOSED
+
+## ISSUE-002 CLI: sync subcommand wrapped in asyncio.run
+- Date: 2026-12-11
+- Component: app/cli.py
+- Symptom: `python3 -m app.cli doctor --json` crashed with `ValueError: a coroutine was expected, got 1`. The same command worked via `python3 scripts/doctor.py`.
+- Root cause: `main()` unconditionally did `asyncio.run(args.func(...))`, but the `doctor` handler is synchronous. Only surfaced when invoking doctor through the CLI (smoke-tested scripts directly, not through the CLI - the path users actually take).
+- Fix: dispatch on handler type: `result = args.func(cfg, args); return asyncio.run(result) if asyncio.iscoroutine(result) else result`.
+- Prevention: added the rule "smoke-test every CLI subcommand, not just the happy async path" to PHASE1.md acceptance procedure. Gate 1 now runs doctor via the CLI explicitly.
+- Status: CLOSED
+
+## ISSUE-003 benchmark: NaN sentinel for TTFT flagged as confusing
+- Date: 2026-12-11
+- Component: scripts/benchmark.py
+- Symptom: ruff PLR0124 "Name compared with itself" on `if not ev.done and ttft != ttft` (NaN != NaN as "unset" sentinel).
+- Root cause: using NaN arithmetic trick as an unset marker works but is unreadable and lint-hostile.
+- Fix: replaced with `ttft: float | None = None` and an explicit `is None` check; falls back to total time if a stream produced no intermediate chunk.
+- Prevention: none needed beyond the linter that caught it (documented here so the pattern is recognized next time).
+- Status: CLOSED
+
+## ISSUE-004 doctor: `httpx` Python CLI false-positive in sec-tools check
+- Date: 2026-12-11
+- Component: scripts/doctor.py (check_security_tools)
+- Symptom: on a machine without projectdiscovery's `httpx`, doctor reported `present: httpx` - because the `httpx` Python package also installs a binary named `httpx`.
+- Root cause: presence check is name-based (`shutil.which`) with no identity verification.
+- Fix: none yet; the check's status is deliberately `WARN` (informational in Phase 1), so no security impact today.
+- Prevention/plan: Phase 4 adapter registration must fingerprint each tool (`-version` output contains `projectdiscovery` for the real ones) and store the identity at registration time; doctor then checks the fingerprint. Tracked as an open dependency of Phase 4 acceptance.
+- Status: OPEN (blocked until Phase 4)
+
+## ISSUE-005 rustup-init downloaded to /tmp is not executable
+- Date: 2026-12-11
+- Component: environment (WSL2/Rust install)
+- Symptom: `/tmp/rustup-init: Permission denied` after `curl -o /tmp/rustup-init` and running it directly.
+- Root cause: curl does not preserve the executable bit; the installer ships as a plain file.
+- Fix: `chmod +x /tmp/rustup-init` before running (or pipe straight into `sh`: `curl ... | sh -s -- -y --profile minimal`).
+- Prevention: use the piped form or chmod in the documented install steps (now in docs/PHASE1.md Phase 1.5).
+- Status: CLOSED
+
+## ISSUE-006 PyO3 wheel failed manylinux compliance check: links libpython
+- Date: 2026-12-11
+- Component: rust/wicket-scope (maturin build)
+- Symptom: `maturin build` failed with "Your library links libpython (libpython3.12.so.1.0), which libraries must not do. Have you forgotten to activate the extension-module feature?"
+- Root cause: pyo3 was built without the `extension-module` feature, so the cdylib linked against libpython instead of relying on the hosting interpreter.
+- Fix: pyo3 features now `["abi3-py310", "extension-module"]` in rust/wicket-scope/Cargo.toml.
+- Prevention: documented in the Phase 1.5 build steps; any new PyO3 crate must include `extension-module` from the start.
+- Status: CLOSED
+
+## ISSUE-007 PyO3 0.22 trait-method API (PyDict::new / try_iter missing)
+- Date: 2026-12-11
+- Component: rust/wicket-scope/src/python.rs
+- Symptom: `no associated function or constant named 'new' found for struct 'PyDict'`, `no method named 'try_iter'` under `cargo check --features python` even though the code matched older pyo3 examples found online.
+- Root cause: pyo3 0.22 moved bound-API methods onto traits (`PyDictMethods`, `PyAnyMethods`); `try_iter` does not exist at all until pyo3 0.23. Older tutorial code does not compile on 0.22.
+- Fix: use `PyDict::new_bound(py)`; drop manual iteration entirely (pyo3 extracts `Vec<String>` natively from Python lists).
+- Prevention: when adding PyO3 code, check the vendored source at `~/.cargo/registry/src/*/pyo3-<version>/src/types/` for the exact method names of the pinned version instead of trusting blog examples.
+- Status: CLOSED
+
+## ISSUE-008 Python dict -> serde_json conversion must use pythonize
+- Date: 2026-12-11
+- Component: rust/wicket-scope/src/python.rs
+- Symptom: `the trait bound 'Bound<'_, PyAny>: serde::Serialize' is not satisfied` in `task_hash`.
+- Root cause: pyo3 objects are not serde types; converting Python structures to JSON requires the `pythonize` crate (matching the pyo3 major.minor version).
+- Fix: added `pythonize = { version = "0.22", optional = true }` and used `pythonize::depythonize(args)`.
+- Prevention: keep `pythonize` and `pyo3` versions in lockstep (0.22/0.22); noted in Cargo.toml comment.
+- Status: CLOSED
+
+## ISSUE-009 Go module path mismatch
+- Date: 2026-12-11
+- Component: go/wicket-normalize
+- Symptom: `package wicket/normalize is not in std` when building `cmd/nmapnorm` while `go.mod` declared `module wicket/normalize`.
+- Root cause: the module path was set to the package's own directory, so the import `wicket/normalize` pointed outside the module.
+- Fix: module path set to `wicket` (module root), package lives at `wicket/normalize` and is imported as `"wicket/normalize"`. When the repo gets its final remote URL, replace `wicket` with the full path (e.g. `github.com/<you>/wicket`) in one place.
+- Prevention: rule of thumb documented here: module path = repo root, imports = module path + directory.
+- Status: CLOSED
+
+## ISSUE-010 Go XML chained tag loses attributes
+- Date: 2026-12-11
+- Component: go/wicket-normalize/normalize
+- Symptom: `Hostname` came back empty for `<hostnames><hostname name="lab01.example.local"/>` even though the binary compiled and tests for ports passed.
+- Root cause: `xml:"hostnames>hostname"` captures the element's *text content*; the name lives in an *attribute*, so a nested struct with `xml:"name,attr"` is required.
+- Fix: `Hostname struct { Name string \`xml:"name,attr"\` } \`xml:"hostnames>hostname"\``.
+- Prevention: caught by the test suite (hostname assertion existed from the start) - this is why parsing code ships with real fixtures, not synthetic structs only.
+- Status: CLOSED
+
+## ISSUE-011 Project naming collisions
+- Date: 2026-12-11
+- Component: project identity
+- Symptom: first two name candidates were already used by adjacent projects (ARGUS = Qosient network flow monitor; Panoptes = multiple AI-red-team/EDR projects, including one conceptually identical; CUSTOS = an AI policy-execution layer).
+- Root cause: common mythology names are heavily reused in security tooling.
+- Fix: adopted **WICKET** (the attended inner gate / the wicket-keeper who decides who passes) after searching GitHub/web for conflicts: no red-team/recon tool by that name found (Apache Wicket is a Java web framework, unrelated).
+- Prevention: before finalizing a public repo name, search GitHub + web for "<name> security tool" and "<name> github". If we ever publish under a GitHub org, the module path (ISSUE-009) should be updated in the same change.
+- Status: CLOSED

@@ -1,0 +1,50 @@
+# WICKET Phase 1 configuration.
+# All settings are read at runtime; no credentials belong in this file.
+
+ollama:
+  # Ollama REST endpoint. When running inside WSL2 with default (NAT) networking,
+  # 127.0.0.1 reaches a server bound inside WSL; use the Windows host IP
+  # (see `scripts/doctor.py --suggest-host`) if Ollama runs on Windows itself.
+  host: "http://127.0.0.1:11434"
+  # Primary model. Expected after `scripts/import_model.sh` (see docs/PHASE1.md).
+  model: "foundation-sec-8b-reasoning:q4_k_m-8k"
+  # Context window per spec MVP (8K). The model supports up to 32768;
+  # raise here only after benchmarking KV-cache VRAM impact.
+  num_ctx: 8192
+  # Seconds per inference request. Long reasoning traces can take minutes on 8B.
+  request_timeout_s: 600
+  # Keep model loaded between calls (avoids reload latency).
+  keep_alive: "30m"
+  # Sampling. Model card recommends temperature 0.1-0.3 for security tasks.
+  temperature: 0.3
+  top_p: 0.9
+
+benchmark:
+  runs: 5
+  # Fixed prompt keeps runs comparable; long enough to exercise real generation.
+  prompt: >
+    You are a security assessment assistant. Given the nmap summary
+    "22/tcp open ssh OpenSSH 8.9p1; 443/tcp open https nginx 1.18.0;
+    8080/tcp open http Apache Tomcat 9.0.65", list each service, the class of
+    vulnerability it is commonly exposed to, and what a passive (non-intrusive)
+    next check would be. Answer in 150 words or fewer.
+  max_tokens: 300
+  # Acceptance thresholds (Phase 1 gates, see docs/PHASE1.md).
+  thresholds:
+    min_output_tokens_per_s: 15.0     # whole-token gen rate on RTX 3060
+    max_ttft_s: 3.0                   # time-to-first-token after model warm
+    max_vram_mb: 11000                # stay inside 12GB card
+
+doctor:
+  min_python_minor: 10
+  # nvidia-smi locations tried in order (first hit wins). WSL2 exposes the
+  # Windows driver binary under /usr/lib/wsl/lib.
+  nvidia_smi_paths:
+    - "/usr/lib/wsl/lib/nvidia-smi"
+    - "/usr/bin/nvidia-smi"
+    - "/usr/local/bin/nvidia-smi"
+
+logging:
+  level: "INFO"
+  # File logs keep full detail; console stays human-readable.
+  file: "logs/operator.log"
