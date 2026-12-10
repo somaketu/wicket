@@ -121,3 +121,21 @@ Template:
 - Fix: adopted **WICKET** (the attended inner gate / the wicket-keeper who decides who passes) after searching GitHub/web for conflicts: no red-team/recon tool by that name found (Apache Wicket is a Java web framework, unrelated).
 - Prevention: before finalizing a public repo name, search GitHub + web for "<name> security tool" and "<name> github". If we ever publish under a GitHub org, the module path (ISSUE-009) should be updated in the same change.
 - Status: CLOSED
+
+## ISSUE-012 import_model.sh: huggingface_hub 2.x replaced huggingface-cli and removed --local-dir-use-symlinks
+- Date: 2026-12-11
+- Component: scripts/import_model.sh
+- Symptom: `huggingface-cli: command not found`, followed by `Error: No such option '--local-dir-use-symlinks'`.
+- Root cause: `huggingface_hub` 2.7.0 dropped the `[cli]` extra, renamed the CLI binary to `hf`, and removed `--local-dir-use-symlinks`.
+- Fix: updated `scripts/import_model.sh` to install `huggingface_hub` and invoke `hf download` without `--local-dir-use-symlinks`.
+- Prevention: verify CLI flags against the installed `huggingface_hub` version when updating dependencies.
+- Status: CLOSED
+
+## ISSUE-013 import_model.sh: uppercase GGUF filename failed case-sensitive HF lookup
+- Date: 2026-12-11
+- Component: scripts/import_model.sh
+- Symptom: `Error: File not found in model 'fdtn-ai/Foundation-Sec-8B-Reasoning-Q4_K_M-GGUF'` for `Foundation-Sec-8B-Reasoning-Q4_K_M.gguf`.
+- Root cause: upstream vendor repo stores the GGUF filenames in lowercase (`foundation-sec-8b-reasoning-q4_k_m.gguf` and `foundation-sec-8b-reasoning-q8_0.gguf`).
+- Fix: updated `SHA_FILE` in `scripts/import_model.sh` to the exact lowercase filenames verified via `huggingface_hub.list_repo_files`.
+- Prevention: verify exact repo artifact filenames with `list_repo_files` when configuring model imports.
+- Status: CLOSED

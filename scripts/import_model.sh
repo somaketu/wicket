@@ -18,8 +18,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 QUANT="Q4_K_M"
-SHA_FILE="Foundation-Sec-8B-Reasoning-Q4_K_M.gguf"
-[[ "${1:-}" == "--q8" ]] && { QUANT="Q8_0"; SHA_FILE="Foundation-Sec-8B-Reasoning-Q8_0.gguf"; shift; }
+SHA_FILE="foundation-sec-8b-reasoning-q4_k_m.gguf"
+[[ "${1:-}" == "--q8" ]] && { QUANT="Q8_0"; SHA_FILE="foundation-sec-8b-reasoning-q8_0.gguf"; shift; }
 CONFIG="${1:-config/config.yaml}"
 
 MODEL_TAG="foundation-sec-8b-reasoning:q4_k_m-8k"
@@ -40,13 +40,13 @@ fi
 GGUF="$MODELS_DIR/$SHA_FILE"
 if [[ ! -f "$GGUF" ]]; then
     echo "==> Downloading official ${QUANT} GGUF from HF: $HF_REPO"
-    # huggingface-cli respects HF_HUB offline mode and resumes partial downloads.
-    if ! command -v huggingface-cli >/dev/null; then
-        echo "    Installing huggingface_hub CLI (pip install 'huggingface_hub[cli]')"
-        python3 -m pip install --quiet "huggingface_hub[cli]"
+    # hf respects HF_HUB offline mode and resumes partial downloads.
+    if ! command -v hf >/dev/null; then
+        echo "    Installing huggingface_hub CLI (pip install 'huggingface_hub')"
+        python3 -m pip install --quiet "huggingface_hub"
     fi
-    huggingface-cli download "$HF_REPO" "$SHA_FILE" \
-        --local-dir "$MODELS_DIR" --local-dir-use-symlinks False
+    hf download "$HF_REPO" "$SHA_FILE" \
+        --local-dir "$MODELS_DIR"
 else
     echo "==> Reusing cached $GGUF"
 fi
