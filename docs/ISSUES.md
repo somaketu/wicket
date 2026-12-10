@@ -139,3 +139,12 @@ Template:
 - Fix: updated `SHA_FILE` in `scripts/import_model.sh` to the exact lowercase filenames verified via `huggingface_hub.list_repo_files`.
 - Prevention: verify exact repo artifact filenames with `list_repo_files` when configuring model imports.
 - Status: CLOSED
+
+## ISSUE-014 maturin: python-source in pyproject.toml expected a local Python package directory
+- Date: 2026-12-11
+- Component: rust/wicket-scope/pyproject.toml
+- Symptom: `maturin failed: Caused by: python-source is set to .../rust/wicket-scope, but the python module at .../wicket_scope does not exist`.
+- Root cause: `python-source` switches maturin into mixed Rust/Python layout mode; `wicket-scope` is a pure-Rust PyO3 extension crate with no Python wrapper directory alongside `src/`.
+- Fix: removed `python-source` from `rust/wicket-scope/pyproject.toml` and built with `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 maturin develop --release --features python` for Python 3.14.
+- Prevention: omit `python-source` in pure-Rust PyO3 crates.
+- Status: CLOSED
