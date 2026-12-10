@@ -35,6 +35,10 @@ LOGGER = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
+SECTION_THINK_RE = re.compile(
+    r"^\s*#+\s*Technical Analysis\s*&\s*Reasoning\s*\n(.*?)\n\s*#+\s*Final Response\s*\n(.*)$",
+    re.DOTALL | re.IGNORECASE,
+)
 CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
@@ -74,10 +78,16 @@ def split_reasoning(text: str) -> tuple[str, str]:
     in a separate API field is already split at transport level.
     """
     traces = THINK_RE.findall(text)
-    if not traces:
-        return text.strip(), ""
-    answer = THINK_RE.sub("", text).strip()
-    return answer, "\n\n".join(t.strip() for t in traces)
+    if traces:
+        answer = THINK_RE.sub("", text).strip()
+        return answer, "\n\n".join(t.strip() for t in traces)
+    sec = SECTION_THINK_RE.match(text)
+    if sec:
+        return sec.group(2).strip(), sec.group(1).strip()
+    if "\n#end\n" in text or text.rstrip().endswith("#end"):
+        thought, _, rest = text.partition("#end")
+        return rest.strip(), thought.strip()
+    return text.strip(), ""
 
 
 def extract_json_object(text: str) -> str:
@@ -131,6 +141,7 @@ class ModelInterface:
             "num_ctx": self._cfg.num_ctx,
             "temperature": self._cfg.temperature,
             "top_p": self._cfg.top_p,
+            "repeat_penalty": self._cfg.repeat_penalty,
         }
         if num_predict is not None:
             opts["num_predict"] = num_predict
@@ -173,13 +184,14 @@ class ModelInterface:
         *,
         num_predict: int | None = None,
         options: Mapping[str, Any] | None = None,
+        think: bool | None = None,
     ) -> ReasonedAnswer:
         """Chat with the configured model; splits reasoning from answer."""
         merged = self.default_options(num_predict)
         if options:
             merged.update(options)
         content, reasoning, stats = await self._client.chat(
-            self._cfg.model, messages, options=merged
+            self._cfg.model, messages, options=merged, think=think
         )
         # Some builds inline <think> in content even when a reasoning field exists.
         clean, inline_trace = split_reasoning(content)
@@ -230,7 +242,7 @@ class ModelInterface:
         ]
         last_error: Exception | None = None
         for attempt in range(max_retries + 1):
-            result = await self.chat(messages, num_predict=num_predict)
+            result = await self.chat(messages, num_predict=num_predict, think=False)
             try:
                 blob = extract_json_object(result.answer)
                 return schema.model_validate_json(blob)
