@@ -18,6 +18,7 @@ ollama:
   # Sampling. Model card recommends temperature 0.1-0.3 for security tasks.
   temperature: 0.3
   top_p: 0.9
+  repeat_penalty: 1.15
 
 benchmark:
   runs: 5
