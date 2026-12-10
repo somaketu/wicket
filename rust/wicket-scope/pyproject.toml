@@ -14,4 +14,3 @@ requires-python = ">=3.10"
 # python.rs is compiled only when the 'python' cargo feature is on;
 # maturin enables it automatically for this layout.
 manifest = "Cargo.toml"
-python-source = "."
