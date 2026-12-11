@@ -249,3 +249,30 @@ Template:
 - Fix: Restored escaped `\n` literals in `agents/specialist.py` and `app/cli.py`, moved `delivered_hashes` and `transcript` from `ModelDecision` onto `AgentSession`, and verified all 104 tests and `ruff check .` pass.
 - Prevention: Anchor programmatic edits to the enclosing `class` or `def` block rather than bare field lines, use raw strings (`r'''...'''`) for replacements containing escape sequences, and run `py_compile` + `pytest` before committing.
 - Status: CLOSED
+
+## ISSUE-026 agents: malformed adapter args passed submit() before failing at execute, and FEEDBACK_INVALID lacked an action=done exit hint
+- Date: 2026-12-11
+- Component: agents/specialist.py, agents/orchestrator.py
+- Symptom: During live Phase 6 testing, `Foundation-Sec-8B` proposed `dnsx` with `args={"threads": 25, "type": ["A", "AAAA", "MX"]}`, which queued and passed human `approve` before failing at `wicket execute` (`DnsxArgs` expects a single literal string, not a list). On subsequent turns, the model emitted `"target": null` three times in a row without switching to `action="done"`, and `run --continue` reset step numbering back to `step 1`.
+- Root cause: `SpecialistAgent` validated `ToolRequest` fields but did not validate `request.args` against the registered adapter's closed Pydantic `args_schema` before calling `gateway.submit()`. Additionally, `FEEDBACK_INVALID` gave no explicit `{"action": "done", "summary": "..."}` exit option, and `Orchestrator.run()` initialized `SpecialistAgent` with `start_step=0` instead of `len(session.steps)`.
+- Fix: Validate `request.args` against `get_adapter(request.adapter).args_schema` inside `SpecialistAgent.step()` (recording `agent_rejected` at `stage="args_schema"` on failure before queuing), add an explicit `action="done"` exit hint and field requirements to `FEEDBACK_INVALID`, and pass `start_step=len(session.steps)` from `Orchestrator.run()`.
+- Prevention: Validate model-supplied adapter arguments against closed adapter schemas at the agent boundary before human review so the model receives immediate repair feedback, and verify multi-segment step numbering on `--continue`.
+- Status: CLOSED
+
+## ISSUE-027 agents: ImportError importing nonexistent AdapterNotFoundError in SpecialistAgent
+- Date: 2026-12-11
+- Component: agents/specialist.py
+- Symptom: `pytest` failed test collection on `tests/test_agents.py` and `tests/test_results_feedback.py` with `ImportError: cannot import name 'AdapterNotFoundError' from 'integrations.registry'`.
+- Root cause: Assumed `integrations.registry` exported an `AdapterNotFoundError` exception class without checking `integrations/registry.py`; `get_adapter()` raises `AdapterError` from `integrations.base`.
+- Fix: Imported `AdapterError` from `integrations.base` and caught `(AdapterError, KeyError)` in `SpecialistAgent.step()`.
+- Prevention: Verify exported symbol names in target modules before importing them in cross-layer wiring.
+- Status: CLOSED
+
+## ISSUE-028 agents: Ruff PLR0911 too many return statements in SpecialistAgent.step()
+- Date: 2026-12-11
+- Component: agents/specialist.py
+- Symptom: `ruff check .` failed with `PLR0911 Too many return statements (8 > 6)` on `SpecialistAgent.step()` after adding pre-gateway adapter `args_schema` validation.
+- Root cause: Adding inline `try/except` branches for adapter lookup and `args_schema` validation directly inside `step()` pushed its return count above Ruff's limit of 6.
+- Fix: Extracted `_reject_pre_gateway()` and `_validate_proposal()` helper methods in `SpecialistAgent`, deduplicating pre-gateway rejection handling and reducing `step()` to 6 return statements.
+- Prevention: Extract cohesive validation/error-handling helpers when adding new validation stages to orchestration loops, and run `ruff check .` alongside `pytest`.
+- Status: CLOSED
