@@ -15,8 +15,8 @@ Phase 2 / 4 commands (human-approval gateway & sandboxed execution):
   audit-verify  verify the tamper-evidence of the audit chain
   execute     execute an approved ticket through its sandboxed adapter
 
-Phase 5 commands (agent orchestration):
-  run         run a specialist agent against a goal; proposals go through
+Phase 5 / 6 commands (agent orchestration & closed-loop feedback):
+  run         run or --continue a specialist agent; proposals go through
               the gateway and WAIT for human approval (never auto-executes)
 """
 
@@ -271,24 +271,85 @@ def cmd_execute(cfg, args) -> int:
     return 0 if result.exit_code == 0 else 1
 
 
-async def cmd_run(cfg, args) -> int:
-    """Orchestrated engagement: model proposes, gateway validates, human decides."""
-    from agents.orchestrator import Orchestrator
-    from core.model_interface import ModelInterface
-    from security.bootstrap import build_gateway
+def _default_db_path() -> str:
+    return str(Path(__file__).resolve().parent.parent / "logs" / "wicket.db")
 
-    gw = build_gateway(audit_path=args.audit)
-    async with AsyncOllamaClient(
-        cfg.ollama.host,
-        timeout=cfg.ollama.request_timeout_s,
-        keep_alive=cfg.ollama.keep_alive,
-    ) as client:
-        iface = ModelInterface(client, cfg.ollama)
-        orch = Orchestrator(
-            gw, iface, max_steps=args.max_steps, num_predict=args.max_tokens
+
+def _resume_state(store, args):
+    """Resolve fresh-vs-resumed session state for `run`.
+
+    Returns (specialist, goal, history, prior_session, delivered) or None
+    after printing an error (caller exits 2).
+    """
+    from agents.schemas import AgentSession, StepOutcome
+
+    if not args.resume:
+        if not args.goal:
+            print("error: --goal is required unless --continue is given", file=sys.stderr)
+            return None
+        return args.specialist, args.goal, None, None, set()
+
+    loaded = store.load_session(args.engagement)
+    if loaded is None:
+        db_label = _default_db_path() if not args.db else args.db
+        print(
+            f"error: no persisted session for engagement "
+            f"{args.engagement!r} (db: {db_label})",
+            file=sys.stderr,
         )
-        session = await orch.run(args.specialist, args.goal, args.engagement)
+        return None
+    prior = AgentSession(
+        engagement=loaded["engagement"],
+        specialist=loaded["specialist"],
+        goal=loaded["goal"],
+        status=loaded["status"],
+        steps=[StepOutcome.model_validate(s) for s in loaded["steps"]],
+        delivered_hashes=loaded["delivered"],
+        transcript=loaded["transcript"],
+    )
+    return (
+        loaded["specialist"],
+        loaded["goal"],
+        loaded["transcript"],
+        prior,
+        set(loaded["delivered"]),
+    )
 
+
+def _collect_feedback(gw, store, engagement: str, delivered: set[str]) -> list[str]:
+    """Bounded untrusted-data results message for newly executed tickets."""
+    from agents.results import collect_results
+    from storage.db import StorageError
+
+    try:
+        msg, new_hashes = collect_results(gw, store, engagement, delivered)
+    except StorageError as exc:
+        print(f"warning: results feedback skipped ({exc})", file=sys.stderr)
+        return []
+    if msg:
+        delivered.update(new_hashes)
+        return [msg]
+    return []
+
+
+def _save_state(store, session) -> None:
+    from storage.db import StorageError
+
+    try:
+        store.save_session(
+            engagement=session.engagement,
+            specialist=session.specialist,
+            goal=session.goal,
+            status=session.status,
+            transcript=session.transcript,
+            steps=[s.model_dump(mode="json") for s in session.steps],
+            delivered=session.delivered_hashes,
+        )
+    except StorageError as exc:
+        print(f"warning: session not saved ({exc})", file=sys.stderr)
+
+
+def _print_steps(session) -> None:
     for s in session.steps:
         if s.error:
             print(f"step {s.step}: BROKEN - {s.error}")
@@ -305,14 +366,76 @@ async def cmd_run(cfg, args) -> int:
         elif s.decision and s.decision.action == "done":
             print(f"step {s.step}: DONE - {s.decision.summary}")
 
+
+async def cmd_run(cfg, args) -> int:
+    """Orchestrated engagement: model proposes, gateway validates, human decides.
+
+    Phase 6: pass --continue to resume a persisted session; newly executed
+    tickets (approved + executed by YOU between runs) have their stored
+    observations injected into the model transcript, bounded and framed as
+    untrusted data. The model still never executes anything.
+    """
+    from agents.orchestrator import Orchestrator
+    from core.model_interface import ModelInterface
+    from security.bootstrap import build_gateway
+    from storage.db import StorageError, WicketStore
+
+    gw = build_gateway(audit_path=args.audit)
+    db_path = args.db or _default_db_path()
+    try:
+        store = WicketStore(db_path)
+    except StorageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        state = _resume_state(store, args)
+        if state is None:
+            return 2
+        specialist, goal, history, prior_session, delivered = state
+
+        pre_messages = _collect_feedback(gw, store, args.engagement, delivered)
+
+        async with AsyncOllamaClient(
+            cfg.ollama.host,
+            timeout=cfg.ollama.request_timeout_s,
+            keep_alive=cfg.ollama.keep_alive,
+        ) as client:
+            iface = ModelInterface(client, cfg.ollama)
+            orch = Orchestrator(
+                gw, iface, max_steps=args.max_steps, num_predict=args.max_tokens
+            )
+            session = await orch.run(
+                specialist,
+                goal,
+                args.engagement,
+                history=history,
+                pre_messages=pre_messages,
+                session=prior_session,
+            )
+
+        session.delivered_hashes = sorted(delivered)
+        _save_state(store, session)
+    finally:
+        store.close()
+
+    _print_steps(session)
     print()
     print(session.brief())
     hashes = session.queued_hashes()
     if hashes:
         audit_flag = f" --audit {args.audit}" if args.audit else ""
-        print("\nqueued tickets await YOUR decision (nothing will run by itself):")
+        db_flag = f" --db {args.db}" if args.db else ""
+        print("
+queued tickets await YOUR decision (nothing will run by itself):")
         for h in hashes:
             print(f"  python3 -m app.cli approve {h[:16]}{audit_flag}")
+        print(
+            "
+then: python3 -m app.cli execute <hash>"
+            f"{audit_flag}{db_flag}  && python3 -m app.cli run --continue"
+            f" --engagement {args.engagement}{audit_flag}{db_flag}"
+        )
     return 0 if session.status == "complete" else 1
 
 
@@ -396,8 +519,24 @@ def _add_agent_parsers(sub) -> None:
     )
     p.add_argument("--config", default=None)
     p.add_argument("--specialist", default="recon", help="agent persona (prompts/)")
-    p.add_argument("--goal", required=True, help="operational goal for the engagement")
+    p.add_argument(
+        "--goal",
+        default=None,
+        help="operational goal for the engagement (required for a fresh run)",
+    )
     p.add_argument("--engagement", default="lab-demo")
+    p.add_argument(
+        "--continue",
+        dest="resume",
+        action="store_true",
+        help="resume the persisted session for --engagement; injects stored "
+        "results of tickets YOU approved and executed since the last run",
+    )
+    p.add_argument(
+        "--db",
+        default=None,
+        help="SQLite store path override (sessions + execution results)",
+    )
     p.add_argument("--max-steps", type=int, default=8)
     p.add_argument("--max-tokens", type=int, default=512, help="num_predict per decision")
     p.add_argument("--audit", default=None, help="audit log path override")
