@@ -229,6 +229,37 @@ class ApprovalGateway:
         LOGGER.info("ticket %s marked executed", task_hash[:12])
         return ticket
 
+    def record_agent_rejection(
+        self,
+        specialist: str,
+        engagement: str,
+        stage: str,
+        error: str,
+        raw_excerpt: str = "",
+    ) -> None:
+        """Audit a pre-gateway agent failure (parse error or invalid ToolRequest).
+
+        Truncates `error` and `raw_excerpt` so an adversarial or broken model
+        cannot bloat the append-only audit chain (retires PHASE5 limitation 3).
+        """
+        self.audit.append(
+            {
+                "type": "agent_rejected",
+                "specialist": specialist,
+                "engagement": engagement,
+                "stage": stage,
+                "error": error[:400],
+                "raw_excerpt": raw_excerpt[:256],
+            }
+        )
+        LOGGER.warning(
+            "agent rejection recorded (%s/%s at %s): %s",
+            specialist,
+            engagement,
+            stage,
+            error[:120],
+        )
+
     # -- internals ---------------------------------------------------------
 
     def tickets(self) -> list[ApprovalTicket]:
