@@ -26,8 +26,8 @@ and triggers execution**.
 
 ## Known limitations
 
-1. **The model never sees execution results.** Queued tickets only earn a `"QUEUED"` verdict; feeding normalized results back into the agent loop is Phase 6 material.
-2. **`AgentSession` is not persisted.** The transcript lives in memory for the duration of `wicket run` only; the audit chain and SQLite store remain the durable record.
+1. ~~**The model never sees execution results.**~~ RESOLVED in Phase 6: `agents/results.py` + `wicket run --continue` injects bounded, untrusted-framed SQLite observations once per executed ticket.
+2. ~~**`AgentSession` is not persisted.**~~ RESOLVED in Phase 6: `WicketStore.save_session()` / `load_session()` persists transcripts, steps, and `delivered_hashes` in SQLite.
 3. ~~**Pre-gateway agent failures are unaudited.**~~ RESOLVED: `SpecialistAgent` records bounded `agent_rejected` events (`stage="parse"` / `"request_schema"`, `raw_excerpt[:256]`) via `ApprovalGateway.record_agent_rejection()`.
 4. **`recon` is the only specialist.** Multi-specialist routing and engagement reporting come later.
 5. **Duplicate handling covers identical canonical task hashes only.** Two different proposals that produce the same operational effect (e.g. same target with different harmless args) are still separate tickets — the human remains the dedupe of last resort.
