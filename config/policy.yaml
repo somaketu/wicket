@@ -40,7 +40,7 @@ policy:
       denied_arg_patterns:
         - '"exploit"'                         # nuclei exploit mode is out of scope here
     naabu:
-      enabled: true
+      enabled: false          # disabled until NaabuAdapter is registered
       max_risk: medium
 
     # deliberately NOT listed: anything unlisted is disabled, e.g.
