@@ -13,13 +13,16 @@ exact arguments; all security checks (scope, policy, risk) run outside the LLM.
 
 - Architecture and risk analysis: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Phase 1 build + acceptance guide: [docs/PHASE1.md](docs/PHASE1.md)
+- Phase 2 human-approval gateway: [docs/PHASE2.md](docs/PHASE2.md)
+- Phase 4 sandboxed tool adapters: [docs/PHASE4.md](docs/PHASE4.md)
+- 60-second end-to-end walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)
 - Running bug/issue log (append-only): [docs/ISSUES.md](docs/ISSUES.md)
 
 ## Technology stack
 
 | Layer | Language | Why |
 |---|---|---|
-| Agent platform, orchestration, LLM interface | Python 3.12 | fastest iteration for prompts/planning; Ollama REST via httpx |
+| Agent platform, orchestration, LLM interface | Python 3.12+ | fastest iteration for prompts/planning; Ollama REST via httpx |
 | Scope engine, approval-binding hashes, audit chain | **Rust** (PyO3 bridge) | security-critical hot path: memory-safe, deterministic, refuse-by-default, fuzzable |
 | Tool-output normalizers (nmap XML etc.), Go-native toolchain integration | **Go** | the projectdiscovery tools are Go; static binaries drop into WSL2 with zero runtime deps |
 | Inference | Ollama + `Foundation-Sec-8B-Reasoning` (official vendor GGUF) | 8B security-specialized reasoning model, fully local |
@@ -31,57 +34,54 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1 (Infrastructure) + Phase 1.5 (Rust/Go security-core foundations) -
-implemented and tested.
+Phase 1, 1.5, 2, and 4 complete - implemented and tested (`66/66` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
-| Environment doctor (WSL2 / GPU / CUDA / Ollama / model / tools) | Human-approval gateway (security/, backed by wicket-scope) |
-| Ollama REST client (async, streaming, typed errors) | Tool adapters: nmap, subfinder, dnsx, httpx, nuclei, URO |
-| Model interface: reasoning-trace handling, schema-validated structured output | Local RAG knowledge base (ChromaDB + local embeddings) |
-| Inference benchmark with acceptance thresholds (TTFT, tok/s, VRAM) | SQLite engagement/task/evidence/findings storage |
-| Vendor-GGUF import script (supply-chain safe) | Specialist agents + orchestrator, reporting |
-| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + Python bridge verified) | |
-| `nmapnorm` Go normalizer: nmap XML -> unified JSON records (tested, binary verified) | |
+| Environment doctor, vendor-GGUF import, async Ollama client, reasoning/structured output, benchmark | SQLite engagement/task/evidence/findings storage (`storage/`) |
+| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + PyO3 bridge) | Local RAG knowledge base (`knowledge/`: ChromaDB + local embeddings) |
+| `nmapnorm` Go normalizer: nmap XML -> unified JSON records (tested, binary verified) | Specialist agents + orchestrator, reporting (`agents/`) |
+| Human-approval gateway (`security/`): scope, deterministic risk, YAML policy, single-use task-hash binding, tamper-evident audit chain | |
+| Sandboxed tool adapters (`integrations/`): `nmap` + Go `nmapnorm`, `subfinder`, `dnsx`, `httpx`, `nuclei`, `uro` with Door 2 verification | |
+| Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify` | |
 
 ## Layout
 
 ```
-app/              CLI entry points
-core/             config, Ollama client, model interface
-scripts/          doctor, benchmark, model import
-rust/wicket-scope/  security core (scope, hashes, audit chain) + PyO3 bindings
+app/                 CLI entry points
+core/                config, Ollama client, model interface
+security/            human-approval gateway, policy, risk, tamper-evident audit chain
+integrations/        sandboxed tool adapters (Door 2 verification, Go nmapnorm bridge)
+scripts/             doctor, benchmark, model import, build.sh (Rust + Go bootstrap)
+rust/wicket-scope/   security core (scope, hashes, audit chain) + PyO3 bindings
 go/wicket-normalize/ tool-output normalizers (nmapnorm)
-config/           config.yaml (runtime settings; no secrets, ever)
-tests/            Python unit + integration tests (mocked transport)
-docs/             ARCHITECTURE.md, PHASE1.md, ISSUES.md
-agents/ security/ integrations/ knowledge/ storage/   (phases 2-6)
+config/              config.yaml, scope.yaml, policy.yaml (no secrets, ever)
+tests/               Python unit + acceptance tests (66 passing)
+docs/                ARCHITECTURE.md, PHASE1.md, PHASE2.md, PHASE4.md, WALKTHROUGH.md, ISSUES.md
+agents/ knowledge/ storage/   (phases 3, 5-6)
 ```
 
-## Quickstart (Phase 1)
+## Quickstart
 
 ```bash
+./scripts/build.sh               # build & install Rust wicket_scope wheel + Go nmapnorm binary
 ./scripts/import_model.sh        # official Foundation-Sec-8B-Reasoning Q4_K_M GGUF
 python3 scripts/doctor.py        # verify GPU, WSL2, Ollama, model, tools
 python3 -m app.cli model         # verified model metadata
 python3 -m app.cli benchmark     # TTFT / throughput / VRAM vs thresholds
-python3 -m pytest tests/ -v
-
-# Rust core (needs rustup; see docs/PHASE1.md Phase 1.5)
-cd rust/wicket-scope && cargo test
-maturin develop --release --features python   # inside the project venv
-
-# Go normalizer (needs Go 1.22+)
-cd go/wicket-normalize && go test ./... && go build -o nmapnorm ./cmd/nmapnorm
+python3 -m pytest tests/ -v      # full test suite (requires scripts/build.sh first)
 ```
 
+See [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for the 60-second end-to-end
+`propose -> approve -> execute -> audit-verify` walkthrough.
+
 Target environment: Windows 11 + Kali Rolling (WSL2), RTX 3060 12 GB.
-See docs/PHASE1.md for full install commands.
+See [docs/PHASE1.md](docs/PHASE1.md) for full install commands.
 
 ## Non-negotiables
 
 1. Human approval for every execution; approval binds exact arguments
-   (enforced by the Rust `canonical_task_hash`).
+   (enforced by the Rust `task_hash`).
 2. Registered adapters only - the model never emits shell commands.
 3. Scope and policy validation happen outside the LLM (Rust scope engine,
    refuse-by-default).
