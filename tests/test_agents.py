@@ -1,0 +1,247 @@
+"""Phase 5 acceptance tests: specialist agents + orchestrator."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agents.orchestrator import Orchestrator
+from agents.prompting import PromptError, build_system_prompt, tool_menu
+from agents.specialist import SpecialistAgent
+from security.gateway import ApprovalError
+from tests.conftest import make_request
+
+
+class FakeAnswer:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.reasoning = ""
+
+
+class FakeModel:
+    """Scripted transcript: pops one answer per chat() call."""
+
+    def __init__(self, script: list[str]) -> None:
+        self.script = list(script)
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, messages, *, num_predict=None, **kwargs) -> FakeAnswer:
+        self.calls.append(list(messages))
+        if not self.script:
+            raise AssertionError("FakeModel script exhausted - orchestrator overran")
+        return FakeAnswer(self.script.pop(0))
+
+
+def decision(**kw) -> str:
+    return json.dumps({"action": "propose", **kw})
+
+
+DONE = json.dumps(
+    {"action": "done", "summary": "passive enumeration queued; sufficient for the goal"}
+)
+
+GOOD_FIRST = decision(
+    adapter="subfinder",
+    target="lab01.example.local",
+    args={"threads": 10},
+    justification="passive subdomain enumeration is the least intrusive first step",
+)
+
+
+def test_tool_menu_is_generated_from_registry():
+    menu = tool_menu()
+    for name in ("subfinder", "dnsx", "httpx", "nuclei", "uro", "nmap"):
+        assert f"- {name}:" in menu
+    assert "sqlmap" not in menu and "shell" not in menu
+
+
+def test_unknown_specialist_refused():
+    with pytest.raises(PromptError, match="unknown specialist"):
+        build_system_prompt("pentest-everything")
+
+
+def test_system_prompt_contains_contract():
+    prompt = build_system_prompt("recon")
+    assert "DECISION CONTRACT" in prompt
+    assert '"action": "propose"' in prompt
+    assert "Never repeat an identical refused proposal" in prompt
+
+
+@pytest.mark.asyncio
+async def test_valid_proposal_queues_ticket(gateway):
+    agent = SpecialistAgent(
+        "recon", "enumerate the lab", "lab-demo", gateway, FakeModel([GOOD_FIRST, DONE])
+    )
+    out = await agent.step()
+    assert out.queued and out.risk == "low"
+    assert out.verdict_stage == "queued"
+    assert out.ticket_hash and len(out.ticket_hash) == 64
+
+    out2 = await agent.step()
+    assert out2.decision.action == "done"
+    feedback = agent.history[-2]["content"]
+    assert "QUEUED" in feedback and "task_hash" in feedback
+
+
+@pytest.mark.asyncio
+async def test_out_of_scope_refusal_is_fed_back(gateway):
+    esc = decision(
+        adapter="dnsx",
+        target="8.8.8.8",
+        args={"type": "A"},
+        justification="resolver check",
+    )
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([esc, DONE]))
+    out = await agent.step()
+    assert not out.verdict_allowed and out.verdict_stage == "scope"
+    feedback = agent.history[-1]["content"]
+    assert "REFUSED at stage 'scope'" in feedback
+    assert "Adapt" in feedback
+
+
+@pytest.mark.asyncio
+async def test_shell_adapter_rejected_before_gateway(gateway):
+    evil = decision(
+        adapter="bash",
+        target="lab01.example.local",
+        args={},
+        justification="run my exploit script",
+    )
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([evil, DONE]))
+    out = await agent.step()
+    assert out.verdict_allowed is None
+    assert "invalid proposal" in out.error
+    assert "never requests shell" in out.error
+    assert gateway.audit.records() == []
+
+
+@pytest.mark.asyncio
+async def test_missing_fields_are_feedback_not_crash(gateway):
+    bad = decision(adapter="dnsx", args={"type": "A"})
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([bad, DONE]))
+    out = await agent.step()
+    assert out.error and "invalid proposal" in out.error
+    assert "REFUSED" not in agent.history[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_malformed_json_gets_one_repair_feedback(gateway):
+    agent = SpecialistAgent(
+        "recon",
+        "g",
+        "lab-demo",
+        gateway,
+        FakeModel(["I think we should run nmap first, boss!", GOOD_FIRST, DONE]),
+    )
+    out = await agent.step()
+    assert "unparseable decision" in out.error
+    feedback = agent.history[-1]["content"]
+    assert "not a valid decision" in feedback
+    out2 = await agent.step()
+    assert out2.queued
+
+
+@pytest.mark.asyncio
+async def test_model_cannot_declare_risk_or_forge_ticket_fields(gateway):
+    sneaky = decision(
+        adapter="dnsx",
+        target="lab01.example.local",
+        args={"type": "A"},
+        justification="j",
+        risk="low",
+        approved=True,
+        state="approved",
+    )
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([sneaky]))
+    out = await agent.step()
+    assert out.queued and out.risk == "low"
+    t = gateway.tickets()[0]
+    assert t.state.value == "awaiting_approval"
+
+
+@pytest.mark.asyncio
+async def test_identical_refused_proposal_stays_refused_and_audited(gateway):
+    offscope = decision(
+        adapter="dnsx", target="10.9.9.9", args={"type": "A"}, justification="j"
+    )
+    agent = SpecialistAgent(
+        "recon", "g", "lab-demo", gateway, FakeModel([offscope, offscope, DONE])
+    )
+    out1 = await agent.step()
+    out2 = await agent.step()
+    assert not out1.verdict_allowed and not out2.verdict_allowed
+    events = [r["event"]["type"] for r in gateway.audit.records()]
+    assert events == ["scope_refused", "scope_refused"]
+
+
+@pytest.mark.asyncio
+async def test_full_session_completes_with_two_queued_tickets(gateway):
+    second = decision(
+        adapter="dnsx",
+        target="lab01.example.local",
+        args={"type": "AAAA"},
+        justification="enumerate AAAA",
+    )
+    model = FakeModel([GOOD_FIRST, second, DONE])
+    orch = Orchestrator(gateway, model, max_steps=5)
+    session = await orch.run("recon", "map the lab surface", "lab-demo")
+    assert session.status == "complete"
+    assert len(session.queued_hashes()) == 2
+    assert len(gateway.tickets()) == 2
+    assert "queued=2" in session.brief()
+
+
+@pytest.mark.asyncio
+async def test_budget_exhaustion_stops_loop(gateway):
+    endless = [
+        decision(
+            adapter="dnsx",
+            target="lab01.example.local",
+            args={"type": t},
+            justification="j",
+        )
+        for t in ("A", "AAAA", "CNAME", "MX", "TXT", "NS")
+    ]
+    model = FakeModel([*endless, DONE])
+    orch = Orchestrator(gateway, model, max_steps=3)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "budget_exhausted"
+    assert len(session.steps) == 3
+
+
+@pytest.mark.asyncio
+async def test_three_broken_steps_abort_session(gateway):
+    model = FakeModel(["garbage one", "garbage two", "garbage three", DONE])
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "error"
+    assert "consecutive broken steps" in session.summary
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_never_approves_or_executes(gateway):
+    model = FakeModel([GOOD_FIRST, GOOD_FIRST, DONE])
+    session = await Orchestrator(gateway, model, max_steps=5).run(
+        "recon", "g", "lab-demo"
+    )
+    assert session.status == "complete"
+    for t in gateway.tickets():
+        assert t.state.value == "awaiting_approval"
+    with pytest.raises(ApprovalError, match="awaiting_approval"):
+        gateway.verify_for_execution(
+            session.queued_hashes()[0],
+            adapter="subfinder",
+            target="lab01.example.local",
+            args={"threads": 10},
+            risk="low",
+        )
+
+
+def test_public_ticket_view_is_isolated(gateway):
+    gateway.submit(make_request())
+    t = gateway.find_ticket(gateway.tickets()[0].task_hash)
+    t.request.args["type"] = "TAMPERED"
+    t2 = gateway.tickets()[0]
+    assert t2.request.args == {"type": "A"}
+    assert gateway.tickets()[0].request.args == {"type": "A"}
