@@ -7,13 +7,17 @@ Phase 1 commands (infrastructure):
   structured  demo of schema-validated structured output
   benchmark   run the inference benchmark (delegates to scripts/benchmark.py)
 
-Phase 2 commands (human-approval gateway):
+Phase 2 / 4 commands (human-approval gateway & sandboxed execution):
   propose     submit a tool request to the gateway pipeline
-  tickets     list queued/approved/rejected tickets
+  tickets     list queued/approved/rejected/executed tickets
   approve     operator approval, bound to the exact task hash
   reject      operator refusal with reason
   audit-verify  verify the tamper-evidence of the audit chain
   execute     execute an approved ticket through its sandboxed adapter
+
+Phase 5 commands (agent orchestration):
+  run         run a specialist agent against a goal; proposals go through
+              the gateway and WAIT for human approval (never auto-executes)
 """
 
 from __future__ import annotations
@@ -79,14 +83,12 @@ async def cmd_ask(cfg, args) -> int:
 
 
 async def cmd_structured(cfg, args) -> int:
-    """Validate that structured output works end-to-end (Phase 2 primitive)."""
+    """Validate that structured output works end-to-end."""
     from pydantic import BaseModel, Field
 
     from core.model_interface import ModelInterface
 
     class TaskProposal(BaseModel):
-        """Minimal example of the future task-proposal schema."""
-
         rationale: str = Field(description="why this step is proposed")
         tool: str = Field(description="registered adapter name")
         target: str = Field(description="in-scope target")
@@ -126,17 +128,18 @@ def cmd_benchmark(cfg, args) -> int:
     return code
 
 
-# -- Phase 2: approval gateway commands (all synchronous, all human-facing) --
-
-
 def _gateway(args):
     from security.bootstrap import build_gateway
 
     return build_gateway(audit_path=args.audit)
 
 
+def _resolve_ticket(gw, prefix: str):
+    """Public read-only view for exactly one hash prefix (raises ApprovalError)."""
+    return gw.find_ticket(prefix)
+
+
 def cmd_propose(cfg, args) -> int:
-    """Run one ToolRequest through the full validation pipeline."""
     import json as _json
 
     from security.schemas import ToolRequest
@@ -173,24 +176,16 @@ def cmd_propose(cfg, args) -> int:
 
 def cmd_tickets(cfg, args) -> int:
     gw = _gateway(args)
-    if not gw._tickets:
+    tickets = gw.tickets()
+    if not tickets:
         print("no tickets in the audit log")
         return 0
-    for h, t in gw._tickets.items():
-        req = t["request"]
-        print(f"{h[:16]}  {t['state'].value:<18} {req.adapter:<10} {req.target}")
+    for t in tickets:
+        print(
+            f"{t.task_hash[:16]}  {t.state.value:<18} "
+            f"{t.request.adapter:<10} {t.request.target}"
+        )
     return 0
-
-
-def _resolve_hash(gw, prefix: str) -> str:
-    from security.gateway import ApprovalError
-
-    matches = [h for h in gw._tickets if h.startswith(prefix)]
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise ApprovalError(f"no ticket matches hash prefix {prefix!r}")
-    raise ApprovalError(f"hash prefix {prefix!r} is ambiguous ({len(matches)} tickets)")
 
 
 def cmd_approve(cfg, args) -> int:
@@ -198,14 +193,14 @@ def cmd_approve(cfg, args) -> int:
 
     gw = _gateway(args)
     try:
-        h = _resolve_hash(gw, args.hash_prefix)
-        ticket = gw.approve(h, approver=args.approver)
+        t = _resolve_ticket(gw, args.hash_prefix)
+        ticket = gw.approve(t.task_hash, approver=args.approver)
     except ApprovalError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(
-        f"APPROVED {ticket['state'].value}: {h[:16]}  "
-        f"({ticket['request'].adapter} {ticket['request'].target})"
+        f"APPROVED {ticket['state'].value}: {t.task_hash[:16]}  "
+        f"({t.request.adapter} {t.request.target})"
     )
     print("binding: execution must reproduce the exact approved task hash")
     return 0
@@ -216,12 +211,12 @@ def cmd_reject(cfg, args) -> int:
 
     gw = _gateway(args)
     try:
-        h = _resolve_hash(gw, args.hash_prefix)
-        gw.reject(h, reason=args.reason)
+        t = _resolve_ticket(gw, args.hash_prefix)
+        gw.reject(t.task_hash, reason=args.reason)
     except ApprovalError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"REJECTED {h[:16]}: {args.reason}")
+    print(f"REJECTED {t.task_hash[:16]}: {args.reason}")
     return 0
 
 
@@ -246,20 +241,82 @@ def cmd_execute(cfg, args) -> int:
     from security.gateway import ApprovalError
 
     gw = _gateway(args)
-    h = _resolve_hash(gw, args.hash_prefix)
-    ticket = gw._tickets.get(h)
-    if ticket is None:
-        raise ApprovalError(f"unknown task hash {h[:12]}...")
-    req = ticket["request"]
-    risk_level = ticket["risk"].level.value
+    try:
+        ticket = _resolve_ticket(gw, args.hash_prefix)
+    except ApprovalError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    req = ticket.request
+    risk_level = ticket.risk.level.value
     adapter = get_adapter(req.adapter)
-    result = asyncio.run(adapter.execute(gw, h, req.target, req.args, risk_level))
+    result = asyncio.run(
+        adapter.execute(gw, ticket.task_hash, req.target, req.args, risk_level)
+    )
     print(result.model_dump_json(indent=2))
+
+    try:
+        from storage.db import StorageError, WicketStore
+
+        db_path = args.db or str(
+            Path(__file__).resolve().parent.parent / "logs" / "wicket.db"
+        )
+        store = WicketStore(db_path)
+        try:
+            store.insert_execution(result, args=req.args, risk=risk_level)
+            print(f"stored: {db_path}")
+        finally:
+            store.close()
+    except StorageError as exc:
+        print(f"warning: storage skipped ({exc})", file=sys.stderr)
     return 0 if result.exit_code == 0 else 1
 
 
+async def cmd_run(cfg, args) -> int:
+    """Orchestrated engagement: model proposes, gateway validates, human decides."""
+    from agents.orchestrator import Orchestrator
+    from core.model_interface import ModelInterface
+    from security.bootstrap import build_gateway
+
+    gw = build_gateway(audit_path=args.audit)
+    async with AsyncOllamaClient(
+        cfg.ollama.host,
+        timeout=cfg.ollama.request_timeout_s,
+        keep_alive=cfg.ollama.keep_alive,
+    ) as client:
+        iface = ModelInterface(client, cfg.ollama)
+        orch = Orchestrator(
+            gw, iface, max_steps=args.max_steps, num_predict=args.max_tokens
+        )
+        session = await orch.run(args.specialist, args.goal, args.engagement)
+
+    for s in session.steps:
+        if s.error:
+            print(f"step {s.step}: BROKEN - {s.error}")
+        elif s.queued:
+            print(
+                f"step {s.step}: QUEUED {s.ticket_hash[:16]} "
+                f"({s.decision.adapter} {s.decision.target}, risk={s.risk})"
+            )
+        elif s.verdict_allowed is False:
+            print(
+                f"step {s.step}: REFUSED at {s.verdict_stage} "
+                f"({s.decision.adapter} {s.decision.target})"
+            )
+        elif s.decision and s.decision.action == "done":
+            print(f"step {s.step}: DONE - {s.decision.summary}")
+
+    print()
+    print(session.brief())
+    hashes = session.queued_hashes()
+    if hashes:
+        audit_flag = f" --audit {args.audit}" if args.audit else ""
+        print("\nqueued tickets await YOUR decision (nothing will run by itself):")
+        for h in hashes:
+            print(f"  python3 -m app.cli approve {h[:16]}{audit_flag}")
+    return 0 if session.status == "complete" else 1
+
+
 def _add_infra_parsers(sub) -> None:
-    """Phase 1 subcommands."""
     p = sub.add_parser("doctor", help="verify environment (GPU, WSL2, Ollama, model, tools)")
     p.add_argument("--config", default=None)
     p.add_argument("--json", action="store_true")
@@ -290,7 +347,6 @@ def _add_infra_parsers(sub) -> None:
 
 
 def _add_security_parsers(sub) -> None:
-    """Phase 2 subcommands (human-approval gateway)."""
     p = sub.add_parser("propose", help="submit a tool request to the approval gateway")
     p.add_argument("--config", default=None)
     p.add_argument("--adapter", required=True)
@@ -325,12 +381,27 @@ def _add_security_parsers(sub) -> None:
     p.add_argument("--audit", default=None)
     p.set_defaults(func=cmd_audit_verify)
 
-
     p = sub.add_parser("execute", help="execute an approved ticket (hash prefix ok)")
     p.add_argument("--config", default=None)
     p.add_argument("hash_prefix")
     p.add_argument("--audit", default=None)
+    p.add_argument("--db", default=None, help="SQLite store path override")
     p.set_defaults(func=cmd_execute)
+
+
+def _add_agent_parsers(sub) -> None:
+    p = sub.add_parser(
+        "run",
+        help="run a specialist agent; proposals queue for human approval ONLY",
+    )
+    p.add_argument("--config", default=None)
+    p.add_argument("--specialist", default="recon", help="agent persona (prompts/)")
+    p.add_argument("--goal", required=True, help="operational goal for the engagement")
+    p.add_argument("--engagement", default="lab-demo")
+    p.add_argument("--max-steps", type=int, default=8)
+    p.add_argument("--max-tokens", type=int, default=512, help="num_predict per decision")
+    p.add_argument("--audit", default=None, help="audit log path override")
+    p.set_defaults(func=cmd_run)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -341,6 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_infra_parsers(sub)
     _add_security_parsers(sub)
+    _add_agent_parsers(sub)
     return parser
 
 
@@ -360,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
+        from agents.prompting import PromptError
         from integrations.base import AdapterError
         from security.audit import AuditChainError
         from security.bootstrap import ScopeConfigError
@@ -372,6 +445,7 @@ def main(argv: list[str] | None = None) -> int:
                 AdapterError,
                 GatewayError,
                 PolicyError,
+                PromptError,
                 ScopeConfigError,
                 AuditChainError,
                 ValueError,
