@@ -9,7 +9,7 @@ so `logs/audit.jsonl` stays untouched.
     ./scripts/build.sh
     source .venv/bin/activate
     A=/tmp/wicket_walkthrough_audit.jsonl
-    rm -f "$A"
+    rm -f "$A" "$B"
 
 Notes:
 - Step 3 executes `dnsx`, which must be installed in `~/go/bin` (check with `python3 -m app.cli doctor`).
@@ -64,6 +64,17 @@ Edit any character inside `"event"` on line 1 of `$A`, then re-run:
     python3 -m app.cli audit-verify --audit "$A"
 
 Expected: `AUDIT CHAIN TAMPERED at seq 1` (and `ApprovalGateway` refuses to start).
+
+## 6. Closed-loop agent resume (`run --continue`)
+
+```bash
+B=/tmp/wicket_walkthrough.db
+python3 -m app.cli run --goal "resolve lab01.example.local" --engagement walkthrough --audit "$A" --db "$B"
+# Approve and execute one queued ticket printed above, then resume:
+python3 -m app.cli approve <hash-prefix> --audit "$A"
+python3 -m app.cli execute <hash-prefix> --audit "$A" --db "$B"
+python3 -m app.cli run --continue --engagement walkthrough --audit "$A" --db "$B"
+```
 
 ## Cleanup
 
