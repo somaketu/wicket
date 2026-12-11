@@ -111,7 +111,15 @@ class SpecialistAgent:
         try:
             decision = self._parse(raw)
         except ValueError as exc:
-            self._feedback(REPAIR_INSTRUCTION.format(error=str(exc)[:400]))
+            err_msg = str(exc)[:400]
+            self.gateway.record_agent_rejection(
+                specialist=self.specialist,
+                engagement=self.engagement,
+                stage="parse",
+                error=err_msg,
+                raw_excerpt=raw,
+            )
+            self._feedback(REPAIR_INSTRUCTION.format(error=err_msg))
             return StepOutcome(
                 step=self._step_no,
                 raw_answer=raw[: self.max_raw_chars],
@@ -137,6 +145,13 @@ class SpecialistAgent:
             )
         except ValidationError as exc:
             msg = _first_error(exc)
+            self.gateway.record_agent_rejection(
+                specialist=self.specialist,
+                engagement=self.engagement,
+                stage="request_schema",
+                error=msg,
+                raw_excerpt=raw,
+            )
             self._feedback(FEEDBACK_INVALID.format(error=msg))
             return StepOutcome(
                 step=self._step_no,
