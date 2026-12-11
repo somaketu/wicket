@@ -222,3 +222,12 @@ Template:
 - Fix: updated `test_record_filters` to insert a real parent execution row before attaching records.
 - Prevention: verify database schema invariants before assuming a constraint error is a code defect.
 - Status: CLOSED
+
+## ISSUE-023 agents: Foundation-Sec-8B multiline JSON strings & duplicate proposal loops
+- Date: 2026-12-11
+- Component: agents/specialist.py, agents/schemas.py
+- Symptom: Live `wicket run` against `Foundation-Sec-8B-Reasoning` hit a control-character JSON parse error on a literal newline inside `justification`, and repeated identical `subfinder`/`dnsx` proposals across turns until `max_steps` exhausted.
+- Root cause: Pydantic's `model_validate_json` rejects unescaped `\n` inside JSON strings, and `FEEDBACK_QUEUED` did not tell the 8B model when an identical `task_hash` was already awaiting approval.
+- Fix: Parse extracted JSON via `json.loads(blob, strict=False)` before `ModelDecision.model_validate`, emit `FEEDBACK_ALREADY_QUEUED` when an identical ticket is already `awaiting_approval`, and deduplicate `AgentSession.queued_hashes()`.
+- Prevention: Validate prompt feedback loops against live local 8B runs in addition to scripted `FakeModel` unit tests.
+- Status: CLOSED
