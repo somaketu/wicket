@@ -6,7 +6,7 @@ import json
 import os
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from integrations.base import BaseAdapter, resolve_binary
 from integrations.schemas import NormalizedRecord
@@ -42,6 +42,8 @@ def _parse_jsonl(
 
 
 class SubfinderArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     all_sources: bool = False
     threads: int = Field(default=10, ge=1, le=50)
 
@@ -73,6 +75,8 @@ class SubfinderAdapter(BaseAdapter):
 
 
 class DnsxArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["A", "AAAA", "CNAME", "MX", "TXT", "NS"] = "A"
     threads: int = Field(default=25, ge=1, le=100)
 
@@ -103,6 +107,8 @@ class DnsxAdapter(BaseAdapter):
 
 
 class HttpxArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     ports: str | None = Field(default=None, pattern=r"^[0-9,]+$")
     tech_detect: bool = True
     follow_redirects: bool = False
@@ -140,6 +146,8 @@ class HttpxAdapter(BaseAdapter):
 
 
 class NucleiArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     templates: list[str] = Field(default_factory=list)
     severity: list[Literal["info", "low", "medium", "high", "critical"]] = Field(
         default_factory=lambda: ["medium", "high", "critical"]
@@ -184,6 +192,8 @@ class NucleiAdapter(BaseAdapter):
 
 
 class UroArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     urls: list[str] = Field(default_factory=list)
     whitelist: list[str] = Field(default_factory=list)
     blacklist: list[str] = Field(default_factory=list)
