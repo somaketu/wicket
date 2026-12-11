@@ -245,3 +245,23 @@ def test_public_ticket_view_is_isolated(gateway):
     t2 = gateway.tickets()[0]
     assert t2.request.args == {"type": "A"}
     assert gateway.tickets()[0].request.args == {"type": "A"}
+
+
+@pytest.mark.asyncio
+async def test_multiline_justification_string_parses_cleanly(gateway):
+    multiline = (
+        '{"action": "propose", "adapter": "dnsx", "target": "lab01.example.local", '
+        '"args": {"type": "A"}, "justification": "line one\nline two"}'
+    )
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([multiline, DONE]))
+    out = await agent.step()
+    assert out.queued and out.error is None
+
+
+@pytest.mark.asyncio
+async def test_duplicate_queued_proposal_warns_model_and_dedupes_hashes(gateway):
+    model = FakeModel([GOOD_FIRST, GOOD_FIRST, DONE])
+    session = await Orchestrator(gateway, model, max_steps=5).run("recon", "g", "lab-demo")
+    assert session.status == "complete"
+    assert len(session.queued_hashes()) == 1
+    assert "ALREADY QUEUED" in model.calls[2][-1]["content"]
