@@ -24,10 +24,3 @@ models/
 *.sqlite3
 storage/evidence/
 .env
-
-# SQLite WAL sidecars, PyO3 compiled extensions & evidence
-*.db-wal
-*.db-shm
-*.so
-storage/evidence/
-.env
