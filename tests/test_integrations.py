@@ -277,5 +277,5 @@ async def test_closed_schemas_reject_unknown_extra_keys(gateway, tmp_path):
 
     with pytest.raises(AdapterValidationError):
         await adapter.execute(
-            gateway, h, "192.168.56.14", {"ports": "80", "unknown_flag": True}, "medium"
+            gateway, h, "lab01.example.local", {"ports": "80", "unknown_flag": True}, "medium"
         )
