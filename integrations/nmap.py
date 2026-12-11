@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.config import PROJECT_ROOT
 from integrations.base import (
@@ -23,6 +23,8 @@ DEFAULT_NMAPNORM_PATH = PROJECT_ROOT / "go" / "wicket-normalize" / "nmapnorm"
 
 class NmapArgs(BaseModel):
     """Closed schema for Nmap invocations (no arbitrary flag injection)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     ports: str | None = Field(
         default=None,
