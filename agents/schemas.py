@@ -16,6 +16,12 @@ class ModelDecision(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     justification: str | None = None
     summary: str | None = None
+    # Executed task hashes whose results were already delivered to the model
+    # (Phase 6 results feedback). Prevents re-injecting the same observations.
+    delivered_hashes: list[str] = Field(default_factory=list)
+    # Chat transcript at end of segment (Phase 6 persistence; bounded by the
+    # specialist's max_history_messages trim). Re-fed verbatim on --continue.
+    transcript: list[dict[str, str]] = Field(default_factory=list)
 
 
 class StepOutcome(BaseModel):
