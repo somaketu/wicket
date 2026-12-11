@@ -1,4 +1,4 @@
-"""Phase 3 acceptance tests: sandboxed tool adapters and Door 2 enforcement."""
+"""Phase 4 acceptance tests: sandboxed tool adapters and Door 2 enforcement."""
 
 from __future__ import annotations
 
@@ -265,3 +265,17 @@ async def test_adapter_validation_error_raises_cleanly(gateway, tmp_path):
 
     with pytest.raises(AdapterValidationError):
         await adapter.execute(gateway, h, "lab01.example.local", {"flag": 12345}, "low")
+
+
+@pytest.mark.asyncio
+async def test_closed_schemas_reject_unknown_extra_keys(gateway, tmp_path):
+    script = _write_exec_script(tmp_path / "nmap", "")
+    adapter = NmapAdapter(nmap_bin=str(script))
+    v = gateway.submit(make_request(adapter="nmap", args={"ports": "80", "unknown_flag": True}))
+    h = v.ticket.task_hash
+    gateway.approve(h)
+
+    with pytest.raises(AdapterValidationError):
+        await adapter.execute(
+            gateway, h, "192.168.56.14", {"ports": "80", "unknown_flag": True}, "medium"
+        )
