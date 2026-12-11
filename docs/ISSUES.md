@@ -184,3 +184,12 @@ Template:
 - Fix: added --config to all five parsers; split build_parser into _add_infra_parsers and _add_security_parsers.
 - Prevention: every new subcommand parser registers --config and gets a full CLI smoke test before delivery.
 - Status: CLOSED
+
+## ISSUE-019 integrations: .venv/bin/httpx shadows ~/go/bin/httpx on PATH
+- Date: 2026-12-11
+- Component: integrations/base.py (resolve_binary)
+- Symptom: When the Python virtualenv is active, `shutil.which("httpx")` resolves to `.venv/bin/httpx` (Python httpx CLI) instead of `/home/asteya/go/bin/httpx` (ProjectDiscovery web prober).
+- Root cause: `.venv/bin` precedes `~/go/bin` in `$PATH`.
+- Fix: `resolve_binary(..., prefer_go_bin=True)` checks `~/go/bin/<name>` first and filters `$VIRTUAL_ENV/bin` out of fallback `PATH` lookups for Go tools.
+- Prevention: verify binary resolution paths during pre-flight checks before wiring tool adapters.
+- Status: CLOSED
