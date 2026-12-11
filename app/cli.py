@@ -422,7 +422,10 @@ async def cmd_run(cfg, args) -> int:
     _print_steps(session)
     print()
     print(session.brief())
-    hashes = session.queued_hashes()
+    awaiting = {
+        t.task_hash for t in gw.tickets() if t.state.value == "awaiting_approval"
+    }
+    hashes = [h for h in session.queued_hashes() if h in awaiting]
     if hashes:
         audit_flag = f" --audit {args.audit}" if args.audit else ""
         db_flag = f" --db {args.db}" if args.db else ""
