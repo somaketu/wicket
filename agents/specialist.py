@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Sequence
 from typing import Protocol
@@ -37,7 +38,13 @@ FEEDBACK_QUEUED = (
     "task_hash: {task_hash}\n"
     "risk: {risk}\n"
     "The human operator may approve or reject it; you will not see execution "
-    "results. Continue toward the goal or reply with action=done."
+    "results. Move to the NEXT distinct step toward the goal or reply with action=done."
+)
+
+FEEDBACK_ALREADY_QUEUED = (
+    "GATEWAY NOTICE: IDENTICAL PROPOSAL ALREADY QUEUED (task_hash={task_hash}).\n"
+    "Do NOT repeat the same adapter/target/args. Either propose a DIFFERENT tool/target/args "
+    "or reply with action=done."
 )
 
 FEEDBACK_REFUSED = (
@@ -131,13 +138,21 @@ class SpecialistAgent:
                 error=f"invalid proposal: {msg}",
             )
 
-        # 4. The only gateway interaction in the agent layer.
+        # 4. Avoid burning step budget on identical proposals already awaiting approval.
+        existing = {
+            t.task_hash: t
+            for t in self.gateway.tickets()
+            if t.state.value == "awaiting_approval"
+        }
         verdict = self.gateway.submit(request)
         if verdict.allowed:
             t = verdict.ticket
-            self._feedback(
-                FEEDBACK_QUEUED.format(task_hash=t.task_hash, risk=t.risk.level.value)
-            )
+            if t.task_hash in existing:
+                self._feedback(FEEDBACK_ALREADY_QUEUED.format(task_hash=t.task_hash))
+            else:
+                self._feedback(
+                    FEEDBACK_QUEUED.format(task_hash=t.task_hash, risk=t.risk.level.value)
+                )
             return StepOutcome(
                 step=self._step_no,
                 raw_answer=raw[: self.max_raw_chars],
@@ -167,7 +182,8 @@ class SpecialistAgent:
     def _parse(self, raw: str) -> ModelDecision:
         _, _ = split_reasoning(raw)
         blob = extract_json_object(raw)
-        return ModelDecision.model_validate_json(blob)
+        data = json.loads(blob, strict=False)
+        return ModelDecision.model_validate(data)
 
     def _feedback(self, text: str) -> None:
         self._append_message("user", text)
