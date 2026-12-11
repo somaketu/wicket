@@ -39,15 +39,11 @@ class Orchestrator:
         pre_messages: list[str] | None = None,
         session: AgentSession | None = None,
     ) -> AgentSession:
-        """Run one bounded engagement segment.
-
-        `history` resumes a persisted transcript (Phase 6 `--continue`);
-        `pre_messages` are trusted gateway/operator messages (e.g. execution
-        results) injected before the first model turn; `session` continues a
-        persisted AgentSession instead of starting a fresh one. `max_steps`
-        bounds the current segment so `--continue` always gets a fresh turn
-        budget after a prior `budget_exhausted` stop.
-        """
+        """Run one bounded engagement segment."""
+        if session is None:
+            session = AgentSession(
+                engagement=engagement, specialist=specialist, goal=goal
+            )
         agent = SpecialistAgent(
             specialist,
             goal,
@@ -56,14 +52,11 @@ class Orchestrator:
             self.model,
             num_predict=self.num_predict,
             history=history,
+            start_step=len(session.steps),
         )
         if pre_messages:
             for msg in pre_messages:
                 agent.inject(msg)
-        if session is None:
-            session = AgentSession(
-                engagement=engagement, specialist=specialist, goal=goal
-            )
         broken_streak = 0
         segment_steps = 0
 
