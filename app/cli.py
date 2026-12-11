@@ -13,6 +13,7 @@ Phase 2 commands (human-approval gateway):
   approve     operator approval, bound to the exact task hash
   reject      operator refusal with reason
   audit-verify  verify the tamper-evidence of the audit chain
+  execute     execute an approved ticket through its sandboxed adapter
 """
 
 from __future__ import annotations
@@ -240,6 +241,23 @@ def cmd_audit_verify(cfg, args) -> int:
     return 1
 
 
+def cmd_execute(cfg, args) -> int:
+    from integrations.registry import get_adapter
+    from security.gateway import ApprovalError
+
+    gw = _gateway(args)
+    h = _resolve_hash(gw, args.hash_prefix)
+    ticket = gw._tickets.get(h)
+    if ticket is None:
+        raise ApprovalError(f"unknown task hash {h[:12]}...")
+    req = ticket["request"]
+    risk_level = ticket["risk"].level.value
+    adapter = get_adapter(req.adapter)
+    result = asyncio.run(adapter.execute(gw, h, req.target, req.args, risk_level))
+    print(result.model_dump_json(indent=2))
+    return 0 if result.exit_code == 0 else 1
+
+
 def _add_infra_parsers(sub) -> None:
     """Phase 1 subcommands."""
     p = sub.add_parser("doctor", help="verify environment (GPU, WSL2, Ollama, model, tools)")
@@ -308,6 +326,13 @@ def _add_security_parsers(sub) -> None:
     p.set_defaults(func=cmd_audit_verify)
 
 
+    p = sub.add_parser("execute", help="execute an approved ticket (hash prefix ok)")
+    p.add_argument("--config", default=None)
+    p.add_argument("hash_prefix")
+    p.add_argument("--audit", default=None)
+    p.set_defaults(func=cmd_execute)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wicket",
@@ -335,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
+        from integrations.base import AdapterError
         from security.audit import AuditChainError
         from security.bootstrap import ScopeConfigError
         from security.gateway import GatewayError
@@ -342,7 +368,14 @@ def main(argv: list[str] | None = None) -> int:
 
         if isinstance(
             exc,
-            (GatewayError, PolicyError, ScopeConfigError, AuditChainError, ValueError),
+            (
+                AdapterError,
+                GatewayError,
+                PolicyError,
+                ScopeConfigError,
+                AuditChainError,
+                ValueError,
+            ),
         ):
             print(f"error: {exc}", file=sys.stderr)
             return 1
