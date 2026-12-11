@@ -231,3 +231,12 @@ Template:
 - Fix: Parse extracted JSON via `json.loads(blob, strict=False)` before `ModelDecision.model_validate`, emit `FEEDBACK_ALREADY_QUEUED` when an identical ticket is already `awaiting_approval`, and deduplicate `AgentSession.queued_hashes()`.
 - Prevention: Validate prompt feedback loops against live local 8B runs in addition to scripted `FakeModel` unit tests.
 - Status: CLOSED
+
+## ISSUE-024 gateway: submit() overwrote terminal ticket states, destroying the single-use seal
+- Date: 2026-12-11
+- Component: security/gateway.py (submit), security/schemas.py (GatewayVerdict), agents/specialist.py
+- Symptom: PoC: after approve + mark_executed of a ticket, the model re-proposing the IDENTICAL request reset the ticket to awaiting_approval; the human could then re-approve and verify_for_execution PASSED, executing the exact same command a second time. An identical re-proposal also silently voided an APPROVED ticket, and _replay reproduced the reset after restart.
+- Root cause: step 5 of submit() wrote self._tickets[h] = {... AWAITING_APPROVAL ...} unconditionally, without checking whether the canonical task hash already had a ticket in a terminal state. The specialist's dedup guard only covered awaiting_approval, so 8B model repetition (documented in ISSUE-023) hit the hole.
+- Fix: submit() never overwrites an existing ticket. Duplicate of an awaiting ticket -> allowed verdict with duplicate=True plus a duplicate_proposed audit event (no second proposed event). Duplicate of a closed ticket (approved/executed/rejected/expired) -> refused at new stage "duplicate". GatewayVerdict gained a duplicate field; the specialist feeds a dedicated FEEDBACK_DUPLICATE_CLOSED message to the model. _replay ignores duplicate_proposed events, so the seal survives restart.
+- Prevention: terminal states must be immutable inputs to every re-entry path; test all state transitions against both duplicate submissions and audit replay (tests/test_issue024_duplicate_submissions.py).
+- Status: CLOSED
