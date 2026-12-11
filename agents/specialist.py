@@ -12,6 +12,8 @@ from pydantic import ValidationError
 from agents.prompting import build_system_prompt
 from agents.schemas import ModelDecision, StepOutcome
 from core.model_interface import extract_json_object
+from integrations.base import AdapterError
+from integrations.registry import get_adapter
 from security.gateway import ApprovalGateway
 from security.schemas import ToolRequest
 
@@ -63,7 +65,9 @@ FEEDBACK_DUPLICATE_CLOSED = (
 
 FEEDBACK_INVALID = (
     "PROPOSAL REJECTED before the gateway: {error}\n"
-    "Fix the decision and reply again."
+    "Fix the invalid or missing fields (every propose decision requires a valid adapter, "
+    "non-empty target hostname/IP, schema-valid args, and justification), or reply with "
+    '{{"action": "done", "summary": "..."}} if you are finished.'
 )
 
 
@@ -82,6 +86,7 @@ class SpecialistAgent:
         max_raw_chars: int = 2000,
         max_history_messages: int = 24,
         history: Sequence[dict[str, str]] | None = None,
+        start_step: int = 0,
     ) -> None:
         self.specialist = specialist
         self.goal = goal
@@ -111,7 +116,7 @@ class SpecialistAgent:
                     "Propose your first step.",
                 },
             ]
-        self._step_no = 0
+        self._step_no = start_step
 
     def inject(self, text: str) -> None:
         """Append a trusted operator/gateway message without breaking user/assistant turns."""
@@ -134,18 +139,12 @@ class SpecialistAgent:
             decision = self._parse(raw)
         except ValueError as exc:
             err_msg = str(exc)[:400]
-            self.gateway.record_agent_rejection(
-                specialist=self.specialist,
-                engagement=self.engagement,
+            return self._reject_pre_gateway(
                 stage="parse",
                 error=err_msg,
-                raw_excerpt=raw,
-            )
-            self._feedback(REPAIR_INSTRUCTION.format(error=err_msg))
-            return StepOutcome(
-                step=self._step_no,
-                raw_answer=raw[: self.max_raw_chars],
-                error=f"unparseable decision: {exc}",
+                raw=raw,
+                feedback=REPAIR_INSTRUCTION.format(error=err_msg),
+                err_prefix="unparseable decision",
             )
 
         # 2. Done?
@@ -156,35 +155,14 @@ class SpecialistAgent:
                 decision=decision,
             )
 
-        # 3. Propose: build the ToolRequest (invalid = feedback, not crash).
-        try:
-            request = ToolRequest(
-                adapter=decision.adapter or "",
-                target=decision.target or "",
-                args=decision.args,
-                justification=decision.justification or "",
-                engagement=self.engagement,
-            )
-        except ValidationError as exc:
-            msg = _first_error(exc)
-            self.gateway.record_agent_rejection(
-                specialist=self.specialist,
-                engagement=self.engagement,
-                stage="request_schema",
-                error=msg,
-                raw_excerpt=raw,
-            )
-            self._feedback(FEEDBACK_INVALID.format(error=msg))
-            return StepOutcome(
-                step=self._step_no,
-                raw_answer=raw[: self.max_raw_chars],
-                decision=decision,
-                error=f"invalid proposal: {msg}",
-            )
+        # 3. Validate ToolRequest and closed adapter args_schema before gateway.
+        validated = self._validate_proposal(decision, raw)
+        if isinstance(validated, StepOutcome):
+            return validated
 
         # 4. The gateway dedupes by canonical task hash (ISSUE-024): an
         # identical request is flagged, a closed ticket can never be reset.
-        verdict = self.gateway.submit(request)
+        verdict = self.gateway.submit(validated)
         if verdict.allowed:
             t = verdict.ticket
             if verdict.duplicate:
@@ -226,6 +204,70 @@ class SpecialistAgent:
             verdict_stage=verdict.stage,
             refusal_reasons=verdict.reasons,
         )
+
+    def _reject_pre_gateway(
+        self,
+        *,
+        stage: str,
+        error: str,
+        raw: str,
+        decision: ModelDecision | None = None,
+        feedback: str | None = None,
+        err_prefix: str = "invalid proposal",
+    ) -> StepOutcome:
+        self.gateway.record_agent_rejection(
+            specialist=self.specialist,
+            engagement=self.engagement,
+            stage=stage,
+            error=error,
+            raw_excerpt=raw,
+        )
+        self._feedback(feedback or FEEDBACK_INVALID.format(error=error))
+        return StepOutcome(
+            step=self._step_no,
+            raw_answer=raw[: self.max_raw_chars],
+            decision=decision,
+            error=f"{err_prefix}: {error}",
+        )
+
+    def _validate_proposal(
+        self, decision: ModelDecision, raw: str
+    ) -> ToolRequest | StepOutcome:
+        try:
+            request = ToolRequest(
+                adapter=decision.adapter or "",
+                target=decision.target or "",
+                args=decision.args,
+                justification=decision.justification or "",
+                engagement=self.engagement,
+            )
+        except ValidationError as exc:
+            return self._reject_pre_gateway(
+                stage="request_schema",
+                error=_first_error(exc),
+                raw=raw,
+                decision=decision,
+            )
+
+        try:
+            adapter = get_adapter(request.adapter)
+            adapter.args_schema.model_validate(request.args)
+        except (AdapterError, KeyError) as exc:
+            return self._reject_pre_gateway(
+                stage="args_schema",
+                error=str(exc),
+                raw=raw,
+                decision=decision,
+            )
+        except ValidationError as exc:
+            return self._reject_pre_gateway(
+                stage="args_schema",
+                error=f"args.{_first_error(exc)}",
+                raw=raw,
+                decision=decision,
+            )
+
+        return request
 
     @property
     def history(self) -> list[dict[str, str]]:
