@@ -204,3 +204,21 @@ Template:
 - Fix: Added `#![allow(clippy::useless_conversion)]` at the top of `rust/wicket-scope/src/python.rs` while keeping `lib.rs` lint-strict.
 - Prevention: Re-run `cargo clippy --all-targets --features python -- -D warnings` after toolchain upgrades and isolate macro-glue suppressions to FFI boundary files.
 - Status: CLOSED
+
+## ISSUE-021 agents: dropping the Literal import broke ModelDecision at first use
+- Date: 2026-12-11
+- Component: agents/schemas.py
+- Symptom: every agent test failed with PydanticUserError: ModelDecision is not fully defined; you should define Literal at SpecialistAgent's first model_validate_json call - not at import time.
+- Root cause: while removing a helper class, `from typing import Literal` was deleted alongside it, and `from __future__ import annotations` deferred evaluation until validation time.
+- Fix: restored `from typing import Any, Literal` in `agents/schemas.py`.
+- Prevention: when a deletion touches imports, run the full pytest suite before moving on.
+- Status: CLOSED
+
+## ISSUE-022 storage: foreign key rejected intentionally-inserted orphan records
+- Date: 2026-12-11
+- Component: tests/test_storage.py (test_record_filters)
+- Symptom: StorageError: record insert failed ... FOREIGN KEY constraint failed when inserting records for a task_hash with no parent execution row.
+- Root cause: `records.task_hash REFERENCES executions(task_hash)` with `PRAGMA foreign_keys=ON` intentionally forbids orphan findings untraceable to an approved execution.
+- Fix: updated `test_record_filters` to insert a real parent execution row before attaching records.
+- Prevention: verify database schema invariants before assuming a constraint error is a code defect.
+- Status: CLOSED
