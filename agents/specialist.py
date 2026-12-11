@@ -81,6 +81,7 @@ class SpecialistAgent:
         num_predict: int = 512,
         max_raw_chars: int = 2000,
         max_history_messages: int = 24,
+        history: Sequence[dict[str, str]] | None = None,
     ) -> None:
         self.specialist = specialist
         self.goal = goal
@@ -91,15 +92,40 @@ class SpecialistAgent:
         self.max_raw_chars = max_raw_chars
         self.max_history_messages = max_history_messages
         self._system = build_system_prompt(specialist)
-        self._history: list[dict[str, str]] = [
-            {"role": "system", "content": self._system},
-            {
-                "role": "user",
-                "content": f"GOAL: {goal}\nEngagement: {engagement}\n"
-                "Propose your first step.",
-            },
-        ]
+        if history:
+            # Resumed session (Phase 6): trust only role/content pairs and
+            # always re-pin our own system prompt at the front.
+            self._history: list[dict[str, str]] = [
+                {"role": "system", "content": self._system}
+            ] + [
+                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+                for m in history
+                if m.get("role") != "system"
+            ]
+        else:
+            self._history = [
+                {"role": "system", "content": self._system},
+                {
+                    "role": "user",
+                    "content": f"GOAL: {goal}
+Engagement: {engagement}
+"
+                    "Propose your first step.",
+                },
+            ]
         self._step_no = 0
+
+    def inject(self, text: str) -> None:
+        """Append a trusted operator/gateway message without breaking user/assistant turns."""
+        if self._history and self._history[-1]["role"] == "user":
+            self._history[-1] = {
+                "role": "user",
+                "content": f"{self._history[-1]['content']}
+
+{text}",
+            }
+            return
+        self._append_message("user", text)
 
     async def step(self) -> StepOutcome:
         self._step_no += 1
