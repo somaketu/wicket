@@ -35,7 +35,7 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1, 1.5, 2, 4, and 5 complete - implemented and tested (`93/93` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1, 1.5, 2, 4, and 5 complete - implemented and tested (`94/94` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
