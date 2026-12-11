@@ -88,6 +88,9 @@ class GatewayVerdict(BaseModel):
     """Result of submitting a proposal to the gateway."""
 
     allowed: bool
-    stage: str  # "scope" | "risk" | "policy" | "queued"
+    stage: str  # "scope" | "risk" | "policy" | "queued" | "duplicate"
     reasons: list[str] = Field(default_factory=list)
     ticket: ApprovalTicket | None = None
+    # True when this exact request was already queued (same task_hash); the
+    # ticket is returned but no new "proposed" event is written (ISSUE-024).
+    duplicate: bool = False
