@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from agents.prompting import build_system_prompt
 from agents.schemas import ModelDecision, StepOutcome
-from core.model_interface import extract_json_object, split_reasoning
+from core.model_interface import extract_json_object
 from security.gateway import ApprovalGateway
 from security.schemas import ToolRequest
 
@@ -52,6 +52,13 @@ FEEDBACK_REFUSED = (
     "reasons:\n{reasons}\n"
     "Adapt: choose a different tool, target, or arguments. "
     "Do not repeat an identical refused proposal."
+)
+
+FEEDBACK_DUPLICATE_CLOSED = (
+    "GATEWAY VERDICT: REFUSED as DUPLICATE -- {detail}.\n"
+    "The identical request is already recorded and its ticket is closed. "
+    "Re-proposing it can never re-queue or re-run it. Propose a DIFFERENT "
+    "tool/target/args or reply with action=done."
 )
 
 FEEDBACK_INVALID = (
@@ -138,16 +145,12 @@ class SpecialistAgent:
                 error=f"invalid proposal: {msg}",
             )
 
-        # 4. Avoid burning step budget on identical proposals already awaiting approval.
-        existing = {
-            t.task_hash: t
-            for t in self.gateway.tickets()
-            if t.state.value == "awaiting_approval"
-        }
+        # 4. The gateway dedupes by canonical task hash (ISSUE-024): an
+        # identical request is flagged, a closed ticket can never be reset.
         verdict = self.gateway.submit(request)
         if verdict.allowed:
             t = verdict.ticket
-            if t.task_hash in existing:
+            if verdict.duplicate:
                 self._feedback(FEEDBACK_ALREADY_QUEUED.format(task_hash=t.task_hash))
             else:
                 self._feedback(
@@ -161,6 +164,19 @@ class SpecialistAgent:
                 verdict_stage="queued",
                 ticket_hash=t.task_hash,
                 risk=t.risk.level.value,
+            )
+
+        if verdict.stage == "duplicate":
+            self._feedback(
+                FEEDBACK_DUPLICATE_CLOSED.format(detail="; ".join(verdict.reasons))
+            )
+            return StepOutcome(
+                step=self._step_no,
+                raw_answer=raw[: self.max_raw_chars],
+                decision=decision,
+                verdict_allowed=False,
+                verdict_stage="duplicate",
+                refusal_reasons=verdict.reasons,
             )
 
         reasons = "\n".join(f"  - {r}" for r in verdict.reasons)
@@ -180,7 +196,6 @@ class SpecialistAgent:
         return list(self._history)
 
     def _parse(self, raw: str) -> ModelDecision:
-        _, _ = split_reasoning(raw)
         blob = extract_json_object(raw)
         data = json.loads(blob, strict=False)
         return ModelDecision.model_validate(data)
