@@ -11,6 +11,10 @@ so `logs/audit.jsonl` stays untouched.
     A=/tmp/wicket_walkthrough_audit.jsonl
     rm -f "$A"
 
+Notes:
+- Step 3 executes `dnsx`, which must be installed in `~/go/bin` (check with `python3 -m app.cli doctor`).
+- Step 3 also persists the execution into `logs/wicket.db` (gitignored; the second, refused `execute` attempt stores nothing).
+
 ## 1. Propose an in-scope passive DNS check (Door 1)
 
     python3 -m app.cli propose \
