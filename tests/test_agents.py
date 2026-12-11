@@ -303,3 +303,54 @@ async def test_agent_rejection_audit_truncation_and_replay(tmp_path, policy):
     assert gw2.tickets() == []
     ok, _ = gw2.audit.verify()
     assert ok
+
+
+@pytest.mark.asyncio
+async def test_invalid_adapter_args_rejected_before_gateway_with_feedback(gateway):
+    """ISSUE-026: malformed adapter args (e.g. list for dnsx type) fail pre-gateway."""
+    bad_args = decision(
+        adapter="dnsx",
+        target="lab01.example.local",
+        args={"type": ["A", "AAAA"]},
+        justification="enumerate records",
+    )
+    fixed_args = decision(
+        adapter="dnsx",
+        target="lab01.example.local",
+        args={"type": "A"},
+        justification="enumerate A records",
+    )
+    agent = SpecialistAgent(
+        "recon", "g", "lab-demo", gateway, FakeModel([bad_args, fixed_args, DONE])
+    )
+
+    out1 = await agent.step()
+    assert out1.verdict_allowed is None
+    assert "invalid proposal: args.type" in out1.error
+    assert gateway.tickets() == []
+
+    feedback = agent.history[-1]["content"]
+    assert "Input should be 'A'" in feedback
+    assert '"action": "done"' in feedback
+
+    records = gateway.audit.records()
+    assert len(records) == 1
+    assert records[0]["event"]["type"] == "agent_rejected"
+    assert records[0]["event"]["stage"] == "args_schema"
+
+    out2 = await agent.step()
+    assert out2.queued
+
+
+@pytest.mark.asyncio
+async def test_resume_continues_step_numbering(gateway):
+    """Resumed segments increment step numbers continuously instead of resetting to 1."""
+    s1 = await Orchestrator(gateway, FakeModel([GOOD_FIRST]), max_steps=1).run(
+        "recon", "g", "lab-demo"
+    )
+    assert [s.step for s in s1.steps] == [1]
+
+    s2 = await Orchestrator(gateway, FakeModel([DONE]), max_steps=2).run(
+        "recon", "g", "lab-demo", history=s1.transcript, session=s1
+    )
+    assert [s.step for s in s2.steps] == [1, 2]
