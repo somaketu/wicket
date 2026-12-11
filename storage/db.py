@@ -1,4 +1,4 @@
-"""SQLite store for execution results and normalized records."""
+"""SQLite store for execution results, normalized records, and agent sessions."""
 
 from __future__ import annotations
 
@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS records (
 );
 CREATE INDEX IF NOT EXISTS idx_records_task ON records(task_hash);
 CREATE INDEX IF NOT EXISTS idx_records_type ON records(record_type);
+CREATE TABLE IF NOT EXISTS sessions (
+    engagement      TEXT PRIMARY KEY,
+    specialist      TEXT NOT NULL,
+    goal            TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    transcript_json TEXT NOT NULL,
+    steps_json      TEXT NOT NULL,
+    delivered_json  TEXT NOT NULL,
+    updated_ts      REAL NOT NULL
+);
 """
 
 
@@ -152,6 +162,62 @@ class WicketStore:
             d["data"] = json.loads(d.pop("data_json"))
             out.append(d)
         return out
+
+    def save_session(
+        self,
+        *,
+        engagement: str,
+        specialist: str,
+        goal: str,
+        status: str,
+        transcript: list[dict[str, str]],
+        steps: list[dict[str, Any]],
+        delivered: list[str],
+    ) -> None:
+        """Persist one agent session (upsert: the audit chain stays the
+        durable security record; this only enables `run --continue`)."""
+        try:
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO sessions (engagement, specialist, goal, status,"
+                    " transcript_json, steps_json, delivered_json, updated_ts)"
+                    " VALUES (?,?,?,?,?,?,?,?)"
+                    " ON CONFLICT(engagement) DO UPDATE SET"
+                    " specialist=excluded.specialist, goal=excluded.goal,"
+                    " status=excluded.status, transcript_json=excluded.transcript_json,"
+                    " steps_json=excluded.steps_json, delivered_json=excluded.delivered_json,"
+                    " updated_ts=excluded.updated_ts",
+                    (
+                        engagement,
+                        specialist,
+                        goal,
+                        status,
+                        json.dumps(transcript, separators=(",", ":")),
+                        json.dumps(steps, separators=(",", ":")),
+                        json.dumps(delivered, separators=(",", ":")),
+                        time.time(),
+                    ),
+                )
+        except sqlite3.Error as exc:
+            raise StorageError(f"session save failed for {engagement!r}: {exc}") from exc
+
+    def load_session(self, engagement: str) -> dict[str, Any] | None:
+        """Return the persisted session or None (caller rebuilds models)."""
+        row = self._conn.execute(
+            "SELECT * FROM sessions WHERE engagement=?", (engagement,)
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "engagement": row["engagement"],
+            "specialist": row["specialist"],
+            "goal": row["goal"],
+            "status": row["status"],
+            "transcript": json.loads(row["transcript_json"]),
+            "steps": json.loads(row["steps_json"]),
+            "delivered": json.loads(row["delivered_json"]),
+            "updated_ts": row["updated_ts"],
+        }
 
     def close(self) -> None:
         self._conn.close()
