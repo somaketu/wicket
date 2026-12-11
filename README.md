@@ -16,6 +16,7 @@ exact arguments; all security checks (scope, policy, risk) run outside the LLM.
 - Phase 2 human-approval gateway: [docs/PHASE2.md](docs/PHASE2.md)
 - Phase 4 sandboxed tool adapters: [docs/PHASE4.md](docs/PHASE4.md)
 - Phase 5 SQLite storage & specialist agents: [docs/PHASE5.md](docs/PHASE5.md)
+- Phase 6 closed-loop results feedback & session persistence: [docs/PHASE6.md](docs/PHASE6.md)
 - 60-second end-to-end walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)
 - Running bug/issue log (append-only): [docs/ISSUES.md](docs/ISSUES.md)
 
@@ -45,6 +46,7 @@ Phase 1, 1.5, 2, 4, and 5 complete - implemented and tested (`94/94` Python test
 | Human-approval gateway (`security/`): scope, deterministic risk, YAML policy, single-use task-hash binding, tamper-evident audit chain | |
 | Sandboxed tool adapters (`integrations/`): `nmap` + Go `nmapnorm`, `subfinder`, `dnsx`, `httpx`, `nuclei`, `uro` with Door 2 verification | |
 | SQLite WAL persistence (`storage/`) & specialist agent orchestrator (`agents/`, `prompts/`) | |
+| Closed loop (`agents/results.py`, `run --continue`): executed-ticket results injected into the agent transcript — bounded, untrusted-framed, delivered once; persisted sessions | |
 | Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `run`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify` | |
 
 ## Layout
