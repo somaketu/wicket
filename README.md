@@ -15,6 +15,7 @@ exact arguments; all security checks (scope, policy, risk) run outside the LLM.
 - Phase 1 build + acceptance guide: [docs/PHASE1.md](docs/PHASE1.md)
 - Phase 2 human-approval gateway: [docs/PHASE2.md](docs/PHASE2.md)
 - Phase 4 sandboxed tool adapters: [docs/PHASE4.md](docs/PHASE4.md)
+- Phase 5 SQLite storage & specialist agents: [docs/PHASE5.md](docs/PHASE5.md)
 - 60-second end-to-end walkthrough: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md)
 - Running bug/issue log (append-only): [docs/ISSUES.md](docs/ISSUES.md)
 
@@ -34,16 +35,17 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1, 1.5, 2, and 4 complete - implemented and tested (`66/66` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1, 1.5, 2, 4, and 5 complete - implemented and tested (`85/85` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
-| Environment doctor, vendor-GGUF import, async Ollama client, reasoning/structured output, benchmark | SQLite engagement/task/evidence/findings storage (`storage/`) |
-| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + PyO3 bridge) | Local RAG knowledge base (`knowledge/`: ChromaDB + local embeddings) |
-| `nmapnorm` Go normalizer: nmap XML -> unified JSON records (tested, binary verified) | Specialist agents + orchestrator, reporting (`agents/`) |
+| Environment doctor, vendor-GGUF import, async Ollama client, reasoning/structured output, benchmark | Local RAG knowledge base (`knowledge/`: ChromaDB + local embeddings) |
+| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + PyO3 bridge) | Markdown/PDF engagement reporting & multi-specialist routing |
+| `nmapnorm` Go normalizer: nmap XML -> unified JSON records (tested, binary verified) | |
 | Human-approval gateway (`security/`): scope, deterministic risk, YAML policy, single-use task-hash binding, tamper-evident audit chain | |
 | Sandboxed tool adapters (`integrations/`): `nmap` + Go `nmapnorm`, `subfinder`, `dnsx`, `httpx`, `nuclei`, `uro` with Door 2 verification | |
-| Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify` | |
+| SQLite WAL persistence (`storage/`) & specialist agent orchestrator (`agents/`, `prompts/`) | |
+| Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `run`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify` | |
 
 ## Layout
 
