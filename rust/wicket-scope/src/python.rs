@@ -2,6 +2,15 @@
 //! (maturin). The pure-Rust core stays usable for fuzzing/CLI without a
 //! Python interpreter anywhere in sight.
 
+
+// ISSUE-020: clippy >= 1.100 flags `useless_conversion` on the *return-type*
+// spans* of `#[pyfunction]`/`#[pymethods]` fns returning `PyResult<T>`. The
+// conversion it complains about does not exist in this file - it lives in the
+// wrapper glue that PyO3 0.22's macro generates, which clippy attributes to
+// our signature spans. Suppressed here, not in lib.rs (the pure-Rust core must
+// stay lint-strict).
+#![allow(clippy::useless_conversion)]
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
