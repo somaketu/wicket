@@ -426,13 +426,11 @@ async def cmd_run(cfg, args) -> int:
     if hashes:
         audit_flag = f" --audit {args.audit}" if args.audit else ""
         db_flag = f" --db {args.db}" if args.db else ""
-        print("
-queued tickets await YOUR decision (nothing will run by itself):")
+        print("\nqueued tickets await YOUR decision (nothing will run by itself):")
         for h in hashes:
             print(f"  python3 -m app.cli approve {h[:16]}{audit_flag}")
         print(
-            "
-then: python3 -m app.cli execute <hash>"
+            "\nthen: python3 -m app.cli execute <hash>"
             f"{audit_flag}{db_flag}  && python3 -m app.cli run --continue"
             f" --engagement {args.engagement}{audit_flag}{db_flag}"
         )
