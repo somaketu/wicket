@@ -47,7 +47,10 @@ class AgentSession(BaseModel):
     summary: str | None = None
 
     def queued_hashes(self) -> list[str]:
-        return [s.ticket_hash for s in self.steps if s.queued and s.ticket_hash]
+        seen = dict.fromkeys(
+            s.ticket_hash for s in self.steps if s.queued and s.ticket_hash
+        )
+        return list(seen)
 
     def refusals(self) -> int:
         return sum(1 for s in self.steps if s.verdict_allowed is False)
