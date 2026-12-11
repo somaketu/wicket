@@ -1,0 +1,47 @@
+# WICKET engagement policy (Phase 2).
+# The operator edits THIS file to control what the model may ask for at all.
+# Checks fail closed: unknown adapters are disabled by default.
+policy:
+  # An operator must be able to see WHY the model wants to run something.
+  require_justification: true
+
+  # Approvals die after 5 minutes: re-propose and re-approve with fresh eyes.
+  approval_ttl_s: 300
+
+  # Ceiling for adapters without an explicit entry (they are still disabled
+  # unless listed below).
+  default_max_risk: medium
+
+  adapters:
+    # passive recon - no direct target interaction
+    subfinder:
+      enabled: true
+      max_risk: low
+    uro:
+      enabled: true
+      max_risk: low
+    dnsx:
+      enabled: true
+      max_risk: low
+    httpx:
+      enabled: true
+      max_risk: low
+
+    # active scanning - medium ceiling, some args outright denied
+    nmap:
+      enabled: true
+      max_risk: medium
+      denied_arg_patterns:
+        - '"script"\s*:'                      # NSE executes arbitrary Lua on the target
+        - '"timing_template"\s*:\s*"?t5"?'    # catches T5, t5, or unquoted 5
+    nuclei:
+      enabled: true
+      max_risk: medium
+      denied_arg_patterns:
+        - '"exploit"'                         # nuclei exploit mode is out of scope here
+    naabu:
+      enabled: true
+      max_risk: medium
+
+    # deliberately NOT listed: anything unlisted is disabled, e.g.
+    # "shell"/"bash"/"exec" adapters are also rejected at the schema level.
