@@ -9,7 +9,8 @@ target-version = "py310"
 
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "PL", "RUF"]
-ignore = ["BLE001", "PLW1510", "S110", "PYI034", "PLC0415"]
+# - PLR0913: SpecialistAgent.__init__ takes explicit collaborator args.
+ignore = ["BLE001", "PLW1510", "S110", "PYI034", "PLC0415", "PLR0913"]
 
 [lint.per-file-ignores]
 "tests/*" = ["PLR2004", "SIM117", "E402"]   # conftest puts repo root on sys.path first
