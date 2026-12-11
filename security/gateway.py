@@ -16,7 +16,8 @@ Flow (spec section 3):
                      running. It recomputes the hash from the actual
                      parameters: any drift (different args, different
                      risk) voids the approval. Single-use: once marked
-                     executed, the ticket cannot be re-run.
+                     executed, the ticket cannot be re-run, and a
+                     duplicate proposal can never reset it (ISSUE-024).
 
 Tickets are rebuilt from the audit log on startup, so an approval granted in
 one process is honored (or expired) in the next.
@@ -97,7 +98,37 @@ class ApprovalGateway:
         # 4. canonical binding hash (Rust)
         h = canonical_hash(request.adapter, request.target, request.args, risk.level.value)
 
-        # 5. queue for the human
+        # 5. queue for the human -- NEVER overwrite an existing ticket.
+        # Resubmitting the identical request must not reset a terminal state:
+        # doing so once resurrected EXECUTED tickets (single-use seal broken)
+        # and silently voided human APPROVALs (ISSUE-024).
+        existing = self._tickets.get(h)
+        if existing is not None:
+            state = existing["state"]
+            self.audit.append(
+                _event(
+                    "duplicate_proposed",
+                    request,
+                    task_hash=h,
+                    existing_state=state.value,
+                )
+            )
+            LOGGER.info(
+                "duplicate proposal for %s (ticket already %s)", h[:12], state.value
+            )
+            if state is TicketState.AWAITING_APPROVAL:
+                return GatewayVerdict(
+                    allowed=True,
+                    stage="queued",
+                    ticket=self._ticket_model(h),
+                    duplicate=True,
+                )
+            return GatewayVerdict(
+                allowed=False,
+                stage="duplicate",
+                reasons=[f"identical request already {state.value}"],
+            )
+
         self._tickets[h] = {
             "request": request,
             "risk": risk,
@@ -248,7 +279,8 @@ class ApprovalGateway:
 
         Fail closed: if the chain is broken OR any 'proposed' event's request
         no longer hashes to its recorded task_hash, the log has been tampered
-        with and this gateway refuses to operate at all."""
+        with and this gateway refuses to operate at all.
+        """
         ok, bad_seq = self.audit.verify()
         if not ok:
             raise GatewayError(
