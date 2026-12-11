@@ -76,3 +76,78 @@ def make_chat_chunks(content_parts: list[str], reasoning_parts: list[str] | None
         }
     )
     return chunks
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 security-layer fixtures
+# ---------------------------------------------------------------------------
+from wicket_scope import ScopeChecker
+
+from core.config import PROJECT_ROOT
+from security.audit import AuditChain
+from security.gateway import ApprovalGateway
+from security.policy import PolicyConfig, load_policy
+from security.schemas import ToolRequest
+
+POLICY_PATH = str(PROJECT_ROOT / "config" / "policy.yaml")
+
+
+def make_scope() -> ScopeChecker:
+    """Lab scope matching config/scope.yaml."""
+    return ScopeChecker(
+        include_cidrs=["192.168.56.0/24"],
+        include_domains=["lab01.example.local"],
+        exclude_cidrs=["192.168.56.200/32"],
+        exclude_domains=["secrets.example.local"],
+        allow_wildcard=False,
+    )
+
+
+def make_request(**overrides) -> ToolRequest:
+    base = dict(
+        adapter="dnsx",
+        target="lab01.example.local",
+        args={"type": "A"},
+        justification="enumerate A records as first passive step",
+        engagement="lab-demo",
+    )
+    base.update(overrides)
+    return ToolRequest(**base)
+
+
+class FakeClock:
+    """Controllable clock for expiry tests."""
+
+    def __init__(self, start: float = 1000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture()
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture()
+def audit_path(tmp_path) -> str:
+    return str(tmp_path / "audit.jsonl")
+
+
+@pytest.fixture()
+def audit(audit_path, clock) -> AuditChain:
+    return AuditChain(audit_path, clock=clock)
+
+
+@pytest.fixture()
+def policy() -> PolicyConfig:
+    return load_policy(POLICY_PATH)
+
+
+@pytest.fixture()
+def gateway(clock, audit, policy) -> ApprovalGateway:
+    return ApprovalGateway(make_scope(), policy, audit, clock=clock)
