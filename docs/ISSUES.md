@@ -240,3 +240,12 @@ Template:
 - Fix: submit() never overwrites an existing ticket. Duplicate of an awaiting ticket -> allowed verdict with duplicate=True plus a duplicate_proposed audit event (no second proposed event). Duplicate of a closed ticket (approved/executed/rejected/expired) -> refused at new stage "duplicate". GatewayVerdict gained a duplicate field; the specialist feeds a dedicated FEEDBACK_DUPLICATE_CLOSED message to the model. _replay ignores duplicate_proposed events, so the seal survives restart.
 - Prevention: terminal states must be immutable inputs to every re-entry path; test all state transitions against both duplicate submissions and audit replay (tests/test_issue024_duplicate_submissions.py).
 - Status: CLOSED
+
+## ISSUE-025 agents: Phase 6 schema field misplacement on ModelDecision & unescaped newlines in patches
+- Date: 2026-12-11
+- Component: agents/schemas.py, agents/specialist.py, app/cli.py
+- Symptom: `pytest` failed collection with `SyntaxError: unterminated f-string literal` in `agents/specialist.py` and `app/cli.py`, followed by 9 `ValueError: "AgentSession" object has no field "transcript"` failures across orchestrator and results-feedback tests.
+- Root cause: Two mechanical patching defects: (1) `re.subn()` expanded `\n` sequences in replacement strings into literal newlines inside Python string literals; (2) an unanchored single-occurrence `str.replace("    summary: str | None = None\n", ..., 1)` matched the first occurrence in `agents/schemas.py` (`ModelDecision`) instead of `AgentSession`.
+- Fix: Restored escaped `\n` literals in `agents/specialist.py` and `app/cli.py`, moved `delivered_hashes` and `transcript` from `ModelDecision` onto `AgentSession`, and verified all 104 tests and `ruff check .` pass.
+- Prevention: Anchor programmatic edits to the enclosing `class` or `def` block rather than bare field lines, use raw strings (`r'''...'''`) for replacements containing escape sequences, and run `py_compile` + `pytest` before committing.
+- Status: CLOSED
