@@ -107,9 +107,7 @@ class SpecialistAgent:
                 {"role": "system", "content": self._system},
                 {
                     "role": "user",
-                    "content": f"GOAL: {goal}
-Engagement: {engagement}
-"
+                    "content": f"GOAL: {goal}\nEngagement: {engagement}\n"
                     "Propose your first step.",
                 },
             ]
@@ -120,9 +118,7 @@ Engagement: {engagement}
         if self._history and self._history[-1]["role"] == "user":
             self._history[-1] = {
                 "role": "user",
-                "content": f"{self._history[-1]['content']}
-
-{text}",
+                "content": f"{self._history[-1]['content']}\n\n{text}",
             }
             return
         self._append_message("user", text)
