@@ -113,7 +113,13 @@ async def test_shell_adapter_rejected_before_gateway(gateway):
     assert out.verdict_allowed is None
     assert "invalid proposal" in out.error
     assert "never requests shell" in out.error
-    assert gateway.audit.records() == []
+    assert gateway.tickets() == []
+    records = gateway.audit.records()
+    assert len(records) == 1
+    ev = records[0]["event"]
+    assert ev["type"] == "agent_rejected"
+    assert ev["stage"] == "request_schema"
+    assert "never requests shell" in ev["error"]
 
 
 @pytest.mark.asyncio
@@ -265,3 +271,35 @@ async def test_duplicate_queued_proposal_warns_model_and_dedupes_hashes(gateway)
     assert session.status == "complete"
     assert len(session.queued_hashes()) == 1
     assert "ALREADY QUEUED" in model.calls[2][-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_agent_rejection_audit_truncation_and_replay(tmp_path, policy):
+    from security.audit import AuditChain
+    from security.gateway import ApprovalGateway
+    from tests.conftest import FakeClock, make_scope
+
+    clock = FakeClock()
+    audit_path = tmp_path / "audit.jsonl"
+    gw = ApprovalGateway(
+        make_scope(), policy, AuditChain(audit_path, clock=clock), clock=clock
+    )
+    noisy = "not-json " + ("X" * 1000)
+    agent = SpecialistAgent("recon", "g", "lab-demo", gw, FakeModel([noisy, DONE]))
+    out = await agent.step()
+    assert "unparseable decision" in out.error
+
+    records = gw.audit.records()
+    assert len(records) == 1
+    ev = records[0]["event"]
+    assert ev["type"] == "agent_rejected"
+    assert ev["stage"] == "parse"
+    assert len(ev["raw_excerpt"]) == 256
+    assert len(ev["error"]) <= 400
+
+    gw2 = ApprovalGateway(
+        make_scope(), policy, AuditChain(audit_path, clock=clock), clock=clock
+    )
+    assert gw2.tickets() == []
+    ok, _ = gw2.audit.verify()
+    assert ok
