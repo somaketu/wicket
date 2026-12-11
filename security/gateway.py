@@ -200,6 +200,24 @@ class ApprovalGateway:
 
     # -- internals ---------------------------------------------------------
 
+    def tickets(self) -> list[ApprovalTicket]:
+        """Public read-only view of all tickets (PHASE2 limitation 5 retired)."""
+        return [
+            self._ticket_model(h).model_copy(deep=True)
+            for h in sorted(self._tickets)
+        ]
+
+    def find_ticket(self, hash_prefix: str) -> ApprovalTicket:
+        """Resolve a hash prefix to exactly one ticket view (deep copy)."""
+        matches = [h for h in sorted(self._tickets) if h.startswith(hash_prefix)]
+        if not matches:
+            raise ApprovalError(f"no ticket matches hash prefix {hash_prefix!r}")
+        if len(matches) > 1:
+            raise ApprovalError(
+                f"hash prefix {hash_prefix!r} is ambiguous ({len(matches)} tickets)"
+            )
+        return self._ticket_model(matches[0]).model_copy(deep=True)
+
     def _ticket_model(self, task_hash: str) -> ApprovalTicket:
         """Public (Pydantic) view of an internal ticket for display/CLI."""
         t = self._tickets[task_hash]
