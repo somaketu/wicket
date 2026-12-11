@@ -157,3 +157,30 @@ Template:
 - Fix: changed the import in `app/cli.py` to `from scripts import benchmark as bench`.
 - Prevention: run all CLI subcommands (`model`, `ask`, `structured`, `benchmark`) during Phase 1 smoke tests.
 - Status: CLOSED
+
+## ISSUE-016 gateway: parameter named task_hash shadowed the Rust function
+- Date: 2026-12-11
+- Component: security/gateway.py (verify_for_execution)
+- Symptom: TypeError: 'str' object is not callable inside verify_for_execution - the line actual = task_hash(adapter, target, args, risk) called the parameter (a str), not wicket_scope.task_hash.
+- Root cause: the method parameter is named task_hash (the approval hash), which shadows the imported binding function of the same name.
+- Fix: imported as `from wicket_scope import task_hash as canonical_hash`; both call sites use `canonical_hash`.
+- Prevention: import crypto/hash functions with explicit aliases (`canonical_hash`, `audit_chain_hash`) so local variables never shadow them.
+- Status: CLOSED
+
+## ISSUE-017 gateway: audit replay trusted the logged task_hash blindly
+- Date: 2026-12-11
+- Component: security/gateway.py (_replay)
+- Symptom: After rewriting a 'proposed' event's args, the rebuilt gateway registered the tampered request under the original task_hash and verify_for_execution still passed.
+- Root cause: replay keyed tickets on ev["task_hash"] without checking that the replayed request actually hashes to it, and never verified chain integrity at startup.
+- Fix: _replay now (a) verifies the full hash chain first, (b) recomputes each 'proposed' event's hash from its request; any mismatch raises GatewayError and refuses to start.
+- Prevention: enforced by test_tampered_log_makes_gateway_refuse_to_start.
+- Status: CLOSED
+
+## ISSUE-018 CLI: Phase 2 subcommands missing --config (recurrence of ISSUE-002 pattern)
+- Date: 2026-12-11
+- Component: app/cli.py
+- Symptom: Running `python3 -m app.cli propose ...` crashed with AttributeError: 'Namespace' object has no attribute 'config'.
+- Root cause: main() reads args.config for every subcommand, but the five new parsers (propose/tickets/approve/reject/audit-verify) omitted --config.
+- Fix: added --config to all five parsers; split build_parser into _add_infra_parsers and _add_security_parsers.
+- Prevention: every new subcommand parser registers --config and gets a full CLI smoke test before delivery.
+- Status: CLOSED
