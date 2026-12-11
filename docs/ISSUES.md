@@ -193,3 +193,14 @@ Template:
 - Fix: `resolve_binary(..., prefer_go_bin=True)` checks `~/go/bin/<name>` first and filters `$VIRTUAL_ENV/bin` out of fallback `PATH` lookups for Go tools.
 - Prevention: verify binary resolution paths during pre-flight checks before wiring tool adapters.
 - Status: CLOSED
+
+> **Lineage note:** Issue IDs follow this repository's chronological log (`ISSUE-016`–`ISSUE-018` here correspond to `ISSUE-013`–`ISSUE-015` in earlier branch snapshots).
+
+## ISSUE-020 clippy >= 1.100: false useless_conversion warnings on PyO3 bindings
+- Date: 2026-12-11
+- Component: rust/wicket-scope/src/python.rs
+- Symptom: After rebuilding with a newer stable toolchain (`clippy >= 1.100`), 3 `useless_conversion` warnings appeared on the return-type spans of `check_host`, `task_hash`, and `audit_chain_hash`.
+- Root cause: PyO3 0.22's `#[pyfunction]`/`#[pymethods]` macro generates wrapper conversion glue that newer Clippy attributes to the function signature spans; `cargo clippy --fix` makes no source changes and warnings regenerate.
+- Fix: Added `#![allow(clippy::useless_conversion)]` at the top of `rust/wicket-scope/src/python.rs` while keeping `lib.rs` lint-strict.
+- Prevention: Re-run `cargo clippy --all-targets --features python -- -D warnings` after toolchain upgrades and isolate macro-glue suppressions to FFI boundary files.
+- Status: CLOSED
