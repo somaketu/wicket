@@ -1,0 +1,15 @@
+# WICKET engagement scope (Phase 2 demo engagement).
+# Loaded into the Rust ScopeChecker - refuse-by-default on anything not
+# explicitly included. Edit per engagement; a typo here FAILS LOUDLY
+# (ScopeEngine::new refuses to start with malformed CIDRs/domains).
+scope:
+  include_cidrs:
+    - "192.168.56.0/24"        # lab subnet (VirtualBox host-only example)
+  include_domains:
+    - "lab01.example.local"
+  exclude_cidrs:
+    - "192.168.56.1/32"        # the host machine itself
+    - "192.168.56.254/32"      # domain controller: off limits
+  exclude_domains:
+    - "secrets.example.local"
+  allow_wildcard: false
