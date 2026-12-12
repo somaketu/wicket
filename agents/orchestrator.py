@@ -13,6 +13,32 @@ LOGGER = logging.getLogger(__name__)
 MAX_CONSECUTIVE_BROKEN = 3
 
 
+def _mark_delivered(
+    session: AgentSession, feedback_hashes: list[str], prior_step_count: int
+) -> None:
+    """Gate results-feedback delivery on a completed model round-trip.
+
+    Hashes count as delivered only if the results were actually injected
+    AND the model produced at least one reply in THIS segment (any
+    raw_answer among the steps appended after the injection,
+    session.steps[prior_step_count:]). If Ollama is down or dies before
+    returning anything, the hashes stay pending for the next --continue.
+    Scoping to the current segment means a resumed session can never
+    inherit a delivery mark from earlier segments' replies.
+    """
+    if not feedback_hashes:
+        return
+    if not any(s.raw_answer for s in session.steps[prior_step_count:]):
+        LOGGER.warning(
+            "results feedback NOT marked delivered: model produced no reply "
+            "after injection"
+        )
+        return
+    session.delivered_hashes = sorted(
+        set(session.delivered_hashes) | set(feedback_hashes)
+    )
+
+
 class Orchestrator:
     def __init__(
         self,
@@ -38,12 +64,19 @@ class Orchestrator:
         history: list[dict[str, str]] | None = None,
         pre_messages: list[str] | None = None,
         session: AgentSession | None = None,
+        feedback_hashes: list[str] | None = None,
     ) -> AgentSession:
-        """Run one bounded engagement segment."""
+        """Run one bounded engagement segment.
+
+        feedback_hashes: task hashes whose stored results were injected via
+        pre_messages. They are merged into session.delivered_hashes only
+        through the _mark_delivered gate -- never before the model has replied.
+        """
         if session is None:
             session = AgentSession(
                 engagement=engagement, specialist=specialist, goal=goal
             )
+        prior_step_count = len(session.steps)
         agent = SpecialistAgent(
             specialist,
             goal,
@@ -52,7 +85,7 @@ class Orchestrator:
             self.model,
             num_predict=self.num_predict,
             history=history,
-            start_step=len(session.steps),
+            start_step=prior_step_count,
         )
         if pre_messages:
             for msg in pre_messages:
@@ -64,6 +97,7 @@ class Orchestrator:
             session.status = status
             session.summary = summary
             session.transcript = agent.history
+            _mark_delivered(session, feedback_hashes or [], prior_step_count)
             return session
 
         while segment_steps < self.max_steps:
