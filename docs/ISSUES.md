@@ -276,3 +276,12 @@ Template:
 - Fix: Extracted `_reject_pre_gateway()` and `_validate_proposal()` helper methods in `SpecialistAgent`, deduplicating pre-gateway rejection handling and reducing `step()` to 6 return statements.
 - Prevention: Extract cohesive validation/error-handling helpers when adding new validation stages to orchestration loops, and run `ruff check .` alongside `pytest`.
 - Status: CLOSED
+
+## ISSUE-029 agents/cli/gateway: results-feedback delivery was safe only by control-flow accident
+- Date: 2026-12-13
+- Component: agents/orchestrator.py, app/cli.py, security/gateway.py
+- Symptom: Not a live bug - a design-review finding. `run --continue` marked executed tickets as delivered in two fragile ways: `_collect_feedback` mutated the delivered set BEFORE the model call, and the merged set was persisted unconditionally whenever `run()` returned normally. Delivery state also lived only in `sessions.delivered_json` (SQLite), so a swapped/rebuilt `wicket.db` silently lost it, with no tamper evidence.
+- Root cause: Delivery marking and delivery provenance were side effects of persistence control flow rather than explicit gated invariants.
+- Fix: (1) `Orchestrator.run` gained `feedback_hashes` and a module-level `_mark_delivered` gate scoped to `session.steps[prior_step_count:]`: `delivered_hashes` merges injected hashes only when the model produced at least one reply in THIS segment (prior segments' replies never satisfy the gate). (2) `_collect_feedback` no longer mutates delivery state; it returns `(pre_messages, included_hashes)`. (3) `cmd_run` records a plural-keyed `results_delivered` event in the `AuditChain` after `run()` returns, only for hashes the gate actually marked (capped at 64/event). (4) Pending is computed at resume from `gw.pending_result_hashes(engagement) = EXECUTED - delivered`, both derived from the audit chain; `sessions.delivered_json` is display/back-compat only and never read for gating. `_replay()` ignores the new event type, so ticket states are untouched (`ISSUE-024` seal intact).
+- Prevention: Gate delivery invariants on the exact segment that received the injection, keep delivery provenance in the tamper-evident audit chain, and cover the full CLI wiring with an end-to-end test.
+- Status: CLOSED
