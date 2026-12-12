@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 
 from agents.schemas import AgentSession, StepOutcome
@@ -11,6 +12,37 @@ from security.gateway import ApprovalGateway
 LOGGER = logging.getLogger(__name__)
 
 MAX_CONSECUTIVE_BROKEN = 3
+# One verbatim repeat of an identical invalid proposal is enough: the model
+# already received the exact schema twice in the system prompt (tool menu +
+# decision contract) and the exact validation error + concrete example in its
+# feedback, so a repeat demonstrates it cannot adapt. Varied broken proposals
+# still get the full MAX_CONSECUTIVE_BROKEN strikes.
+MAX_IDENTICAL_INVALID = 2
+
+
+def _invalid_signature(outcome: StepOutcome) -> str | None:
+    """Canonical identity of a BROKEN step's proposal, for repeat detection.
+
+    Parsed decisions are identified by (adapter, target, args) -- the fields
+    that determine validation; justification wording is deliberately ignored.
+    Unparseable replies fall back to the raw answer prefix. Healthy steps
+    return None.
+    """
+    if not outcome.error:
+        return None
+    decision = outcome.decision
+    if decision is not None:
+        return json.dumps(
+            {
+                "adapter": decision.adapter,
+                "target": decision.target,
+                "args": decision.args,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    raw = outcome.raw_answer.strip()
+    return f"raw:{raw[:200]}" if raw else None
 
 
 def _mark_delivered(
@@ -23,8 +55,6 @@ def _mark_delivered(
     raw_answer among the steps appended after the injection,
     session.steps[prior_step_count:]). If Ollama is down or dies before
     returning anything, the hashes stay pending for the next --continue.
-    Scoping to the current segment means a resumed session can never
-    inherit a delivery mark from earlier segments' replies.
     """
     if not feedback_hashes:
         return
@@ -92,6 +122,10 @@ class Orchestrator:
                 agent.inject(msg)
         broken_streak = 0
         segment_steps = 0
+        # Segment-wide map of invalid-proposal signature -> occurrence step numbers.
+        # Non-consecutive repeats still abort because the model already saw the
+        # feedback for that exact proposal.
+        seen_invalid: dict[str, list[int]] = {}
 
         def _finish(status: str, summary: str | None) -> AgentSession:
             session.status = status
@@ -113,6 +147,19 @@ class Orchestrator:
                     broken_streak,
                     outcome.error,
                 )
+                signature = _invalid_signature(outcome)
+                if signature is not None:
+                    occurrences = seen_invalid.setdefault(signature, [])
+                    occurrences.append(outcome.step)
+                    if len(occurrences) >= MAX_IDENTICAL_INVALID:
+                        return _finish(
+                            "error",
+                            f"aborted at step {outcome.step}: repeated the "
+                            f"identical invalid proposal {len(occurrences)}x "
+                            f"(first seen at step {occurrences[0]}); the model "
+                            f"is not adapting to feedback. "
+                            f"last error: {outcome.error}",
+                        )
                 if broken_streak >= MAX_CONSECUTIVE_BROKEN:
                     return _finish(
                         "error",
