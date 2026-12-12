@@ -278,8 +278,11 @@ def _default_db_path() -> str:
 def _resume_state(store, args):
     """Resolve fresh-vs-resumed session state for `run`.
 
-    Returns (specialist, goal, history, prior_session, delivered) or None
-    after printing an error (caller exits 2).
+    Returns (specialist, goal, history, prior_session) or None after
+    printing an error (caller exits 2). Delivery gating does NOT come from
+    the persisted session: pending results are recomputed from the audit
+    chain by the caller (gw.pending_result_hashes). The loaded
+    delivered_hashes stay on prior_session for display continuity only.
     """
     from agents.schemas import AgentSession, StepOutcome
 
@@ -287,7 +290,7 @@ def _resume_state(store, args):
         if not args.goal:
             print("error: --goal is required unless --continue is given", file=sys.stderr)
             return None
-        return args.specialist, args.goal, None, None, set()
+        return args.specialist, args.goal, None, None
 
     loaded = store.load_session(args.engagement)
     if loaded is None:
@@ -307,29 +310,35 @@ def _resume_state(store, args):
         delivered_hashes=loaded["delivered"],
         transcript=loaded["transcript"],
     )
-    return (
-        loaded["specialist"],
-        loaded["goal"],
-        loaded["transcript"],
-        prior,
-        set(loaded["delivered"]),
-    )
+    return (loaded["specialist"], loaded["goal"], loaded["transcript"], prior)
 
 
-def _collect_feedback(gw, store, engagement: str, delivered: set[str]) -> list[str]:
-    """Bounded untrusted-data results message for newly executed tickets."""
+def _collect_feedback(
+    gw, store, engagement: str, pending: list[str]
+) -> tuple[list[str], list[str]]:
+    """Bounded untrusted-data results message for pending executed tickets.
+
+    Returns (pre_messages, included_hashes). This function NEVER mutates
+    delivery state: marking happens in the orchestrator's _mark_delivered
+    gate after a completed model round-trip, and the audit event is
+    recorded by the caller only for hashes the gate actually marked.
+    """
     from agents.results import collect_results
     from storage.db import StorageError
 
     try:
-        msg, new_hashes = collect_results(gw, store, engagement, delivered)
+        executed = {
+            t.task_hash
+            for t in gw.tickets()
+            if t.state.value == "executed" and t.request.engagement == engagement
+        }
+        msg, included = collect_results(
+            gw, store, engagement, delivered=executed - set(pending)
+        )
     except StorageError as exc:
         print(f"warning: results feedback skipped ({exc})", file=sys.stderr)
-        return []
-    if msg:
-        delivered.update(new_hashes)
-        return [msg]
-    return []
+        return [], []
+    return ([msg] if msg else []), included
 
 
 def _save_state(store, session) -> None:
@@ -392,9 +401,15 @@ async def cmd_run(cfg, args) -> int:
         state = _resume_state(store, args)
         if state is None:
             return 2
-        specialist, goal, history, prior_session, delivered = state
+        specialist, goal, history, prior_session = state
 
-        pre_messages = _collect_feedback(gw, store, args.engagement, delivered)
+        # Pending delivery state comes from the tamper-evident audit chain
+        # (EXECUTED - delivered); sessions.delivered_json is never read for
+        # gating, so a swapped/rebuilt wicket.db cannot corrupt feedback.
+        pending = gw.pending_result_hashes(args.engagement)
+        pre_messages, included = _collect_feedback(
+            gw, store, args.engagement, pending
+        )
 
         async with AsyncOllamaClient(
             cfg.ollama.host,
@@ -412,9 +427,21 @@ async def cmd_run(cfg, args) -> int:
                 history=history,
                 pre_messages=pre_messages,
                 session=prior_session,
+                feedback_hashes=included,
             )
 
-        session.delivered_hashes = sorted(delivered)
+        # Record delivery provenance in the audit chain -- only for hashes
+        # the orchestrator's _mark_delivered gate actually marked. If the
+        # model never replied (e.g. Ollama down mid-run), nothing is
+        # recorded and the results stay pending for the next --continue.
+        newly = [h for h in included if h in set(session.delivered_hashes)]
+        if newly:
+            gw.record_results_delivered(
+                specialist,
+                args.engagement,
+                newly,
+                step_count=len(session.steps),
+            )
         _save_state(store, session)
     finally:
         store.close()
