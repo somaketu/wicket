@@ -354,3 +354,50 @@ async def test_resume_continues_step_numbering(gateway):
         "recon", "g", "lab-demo", history=s1.transcript, session=s1
     )
     assert [s.step for s in s2.steps] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_think_blocks_stripped_from_history_but_kept_in_raw_answer(gateway):
+    """ISSUE-030: <think> scratchpads are stripped from _history to save 8K context."""
+    thought = "<think>" + ("reasoning trace " * 40) + "</think>\n" + DONE
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([thought]))
+
+    out = await agent.step()
+    assert out.decision.action == "done"
+    assert "<think>" in out.raw_answer
+    stored = agent.history[-1]["content"]
+    assert "<think>" not in stored
+    assert stored == DONE
+
+
+@pytest.mark.asyncio
+async def test_history_char_budget_evicts_old_turns_and_pins_goal(gateway):
+    """ISSUE-030: max_history_chars trims oldest middle turns while keeping [system, goal]."""
+    turns = [
+        decision(
+            adapter="dnsx",
+            target="lab01.example.local",
+            args={"type": t},
+            justification="j" * 120,
+        )
+        for t in ("A", "AAAA", "CNAME", "MX", "TXT")
+    ]
+    agent = SpecialistAgent(
+        "recon",
+        "g",
+        "lab-demo",
+        gateway,
+        FakeModel(turns),
+        max_history_messages=24,
+    )
+    initial_chars = sum(len(m["content"]) for m in agent.history)
+    budget = initial_chars + 700
+    agent.max_history_chars = budget
+    for _ in turns:
+        await agent.step()
+
+    total_chars = sum(len(m["content"]) for m in agent.history)
+    assert total_chars <= budget
+    assert len(agent.history) < 2 + 2 * len(turns)
+    assert agent.history[0]["role"] == "system"
+    assert agent.history[1]["content"].startswith("GOAL: g")
