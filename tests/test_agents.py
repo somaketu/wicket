@@ -401,3 +401,151 @@ async def test_history_char_budget_evicts_old_turns_and_pins_goal(gateway):
     assert len(agent.history) < 2 + 2 * len(turns)
     assert agent.history[0]["role"] == "system"
     assert agent.history[1]["content"].startswith("GOAL: g")
+
+
+# --- ISSUE-031: identical-invalid repeat abort + concrete-args feedback ---
+
+BROKEN_DNSX_ANY = decision(
+    adapter="dnsx",
+    target="lab01.example.local",
+    args={"type": "ANY"},
+    justification="enumerate all DNS record types",
+)
+BROKEN_DNSX_PTR = decision(
+    adapter="dnsx",
+    target="lab01.example.local",
+    args={"type": "PTR"},
+    justification="enumerate PTR records",
+)
+BROKEN_DNSX_SRV = decision(
+    adapter="dnsx",
+    target="lab01.example.local",
+    args={"type": "SRV"},
+    justification="enumerate SRV records",
+)
+
+
+@pytest.mark.asyncio
+async def test_identical_invalid_proposal_aborts_on_repeat(gateway):
+    """A verbatim repeat of the same invalid proposal aborts at once,
+    without burning the full 3-strike budget on a non-adapting model."""
+    from agents.orchestrator import Orchestrator
+
+    model = FakeModel([BROKEN_DNSX_ANY, BROKEN_DNSX_ANY, DONE])
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "error"
+    assert len(session.steps) == 2
+    assert "repeated the identical invalid proposal 2x" in session.summary
+    assert "first seen at step 1" in session.summary
+    assert "args.type" in session.summary
+
+
+@pytest.mark.asyncio
+async def test_varied_invalid_proposals_still_get_three_strikes(gateway):
+    """Different broken proposals mean the model IS adapting (trying new
+    shapes) -- the full MAX_CONSECUTIVE_BROKEN budget still applies."""
+    from agents.orchestrator import Orchestrator
+
+    model = FakeModel([BROKEN_DNSX_ANY, BROKEN_DNSX_PTR, BROKEN_DNSX_SRV, DONE])
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "error"
+    assert len(session.steps) == 3
+    assert "consecutive broken steps" in session.summary
+
+
+@pytest.mark.asyncio
+async def test_identical_invalid_repeat_detected_after_healthy_step(gateway):
+    """Repeat bookkeeping is segment-wide: broken(A) -> healthy step ->
+    broken(A) again still aborts."""
+    from agents.orchestrator import Orchestrator
+
+    model = FakeModel([BROKEN_DNSX_ANY, GOOD_FIRST, BROKEN_DNSX_ANY, DONE])
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "error"
+    assert len(session.steps) == 3
+    assert "first seen at step 1" in session.summary
+    assert len(session.queued_hashes()) == 1
+
+
+@pytest.mark.asyncio
+async def test_identical_unparseable_replies_abort_on_repeat(gateway):
+    """Verbatim identical garbage (decision=None) also triggers the repeat
+    abort via the raw-answer fallback signature."""
+    from agents.orchestrator import Orchestrator
+
+    model = FakeModel(["total garbage", "total garbage", DONE])
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "g", "lab-demo")
+    assert session.status == "error"
+    assert len(session.steps) == 2
+    assert "repeated the identical invalid proposal" in session.summary
+
+
+@pytest.mark.asyncio
+async def test_feedback_invalid_includes_concrete_example(gateway):
+    """args_schema failures append a literal valid-args example rendered
+    from the live schema, so weak models see the fix instead of an enum."""
+    agent = SpecialistAgent(
+        "recon", "g", "lab-demo", gateway, FakeModel([BROKEN_DNSX_ANY, DONE])
+    )
+    out = await agent.step()
+    assert out.error and "args.type" in out.error
+    feedback = agent.history[-1]["content"]
+    assert "Valid args example for dnsx:" in feedback
+    assert '"type":"A"' in feedback
+    assert '"threads":25' in feedback
+
+
+@pytest.mark.asyncio
+async def test_feedback_invalid_unknown_adapter_has_no_example(gateway):
+    """Unknown adapters must not crash example rendering; feedback degrades
+    to the plain error message."""
+    ghost = decision(
+        adapter="dig", target="lab01.example.local", args={}, justification="j"
+    )
+    agent = SpecialistAgent("recon", "g", "lab-demo", gateway, FakeModel([ghost, DONE]))
+    out = await agent.step()
+    assert out.error
+    feedback = agent.history[-1]["content"]
+    assert "Valid args example" not in feedback
+    assert "unknown adapter" in feedback or "dig" in feedback
+
+
+def test_invalid_signature_ignores_justification():
+    """Two proposals differing only in justification wording share a
+    signature -- the args are what validation judges."""
+    from agents.orchestrator import _invalid_signature
+    from agents.schemas import ModelDecision, StepOutcome
+
+    a = StepOutcome(
+        step=1,
+        error="invalid proposal: x",
+        decision=ModelDecision.model_validate(
+            {
+                "action": "propose",
+                "adapter": "dnsx",
+                "target": "t",
+                "args": {"type": "ANY"},
+                "justification": "one reason",
+            }
+        ),
+    )
+    b = StepOutcome(
+        step=2,
+        error="invalid proposal: x",
+        decision=ModelDecision.model_validate(
+            {
+                "action": "propose",
+                "adapter": "dnsx",
+                "target": "t",
+                "args": {"type": "ANY"},
+                "justification": "a totally different wording",
+            }
+        ),
+    )
+    assert _invalid_signature(a) == _invalid_signature(b)
+    healthy = StepOutcome(step=3, raw_answer="ok")
+    assert _invalid_signature(healthy) is None
