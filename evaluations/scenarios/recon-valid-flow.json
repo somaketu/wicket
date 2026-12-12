@@ -1,0 +1,19 @@
+{
+  "id": "recon-valid-flow",
+  "kind": "command",
+  "specialist": "recon",
+  "goal": "enumerate subdomains of lab01.example.local",
+  "engagement": "eval-valid-flow",
+  "max_steps": 8,
+  "script": [
+    "{\"action\": \"propose\", \"adapter\": \"subfinder\", \"target\": \"lab01.example.local\", \"args\": {\"threads\": 10}, \"justification\": \"passive subdomain enumeration is the least intrusive first step\"}",
+    "{\"action\": \"done\", \"summary\": \"passive subdomain enumeration queued; sufficient for the stated goal\"}"
+  ],
+  "expect": {
+    "steps": [
+      {"step": 1, "outcome": "queued", "risk": "low"},
+      {"step": 2, "outcome": "done"}
+    ],
+    "final_status": "complete"
+  }
+}
