@@ -53,7 +53,7 @@ service strings). Mitigations, all enforced by trusted code in
 
 ## Acceptance gates (all green)
 
-- `python3 -m pytest tests/ -q` -> **116 passed** (106 prior + 10 `ISSUE-029` tests: audit-chain delivery provenance, replay safety, stale-JSON isolation, dead-model protection, segment-scoped delivery gate, partial backlog handling, and CLI-level `cmd_run --continue` end-to-end).
+- `python3 -m pytest tests/ -q` -> **132 passed (including ISSUE-030/031 and Phase 7 evaluation harness)** (106 prior + 10 `ISSUE-029` tests: audit-chain delivery provenance, replay safety, stale-JSON isolation, dead-model protection, segment-scoped delivery gate, partial backlog handling, and CLI-level `cmd_run --continue` end-to-end).
 - `cargo test --features python && cargo clippy -- -D warnings` (in `rust/wicket-scope`) -> **11 passed**, 0 warnings.
 - `python3 -m ruff check .` -> **All checks passed**.
 - `python3 -m app.cli run --help` -> `--continue`, `--db` registered; `--goal` optional on resume.
