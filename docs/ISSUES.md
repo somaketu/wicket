@@ -285,3 +285,12 @@ Template:
 - Fix: (1) `Orchestrator.run` gained `feedback_hashes` and a module-level `_mark_delivered` gate scoped to `session.steps[prior_step_count:]`: `delivered_hashes` merges injected hashes only when the model produced at least one reply in THIS segment (prior segments' replies never satisfy the gate). (2) `_collect_feedback` no longer mutates delivery state; it returns `(pre_messages, included_hashes)`. (3) `cmd_run` records a plural-keyed `results_delivered` event in the `AuditChain` after `run()` returns, only for hashes the gate actually marked (capped at 64/event). (4) Pending is computed at resume from `gw.pending_result_hashes(engagement) = EXECUTED - delivered`, both derived from the audit chain; `sessions.delivered_json` is display/back-compat only and never read for gating. `_replay()` ignores the new event type, so ticket states are untouched (`ISSUE-024` seal intact).
 - Prevention: Gate delivery invariants on the exact segment that received the injection, keep delivery provenance in the tamper-evident audit chain, and cover the full CLI wiring with an end-to-end test.
 - Status: CLOSED
+
+## ISSUE-030 agents: retained <think> blocks and message-count-only trimming exceeded 8,192-token context on --continue
+- Date: 2026-12-13
+- Component: agents/specialist.py
+- Symptom: During a live `foundation-sec-8b-reasoning:q4_k_m-8k` sanity run, Segment 2 (`run --continue` with `--max-tokens 768`) failed on turn 3 with `HTTP 400: request (8193 tokens) exceeds the available context size (8192 tokens)`.
+- Root cause: `SpecialistAgent` stored full `<think>...</think>` reasoning traces in `_history` and trimmed solely by message count (`max_history_messages = 24`). Across 11 turns (22 messages), multi-hundred-token `<think>` blocks plus the system prompt and `num_predict=768` pushed total tokens 1 token over the 8,192-token context ceiling.
+- Fix: Added `_compact_assistant_turn()` to strip `<think>...</think>` blocks (and cap stored assistant turns at 1,200 chars) in `_history` while preserving full `StepOutcome.raw_answer`, and added a character-budget trimmer (`max_history_chars = 12_000`) to `SpecialistAgent._trim_history()` (invoked on `_append_message()`, `inject()`, and resumed history load) that evicts the oldest middle turns while keeping `[system, initial goal]` pinned.
+- Prevention: Bound multi-turn agent context by character/token budget as well as message count, and never re-feed chain-of-thought `<think>` scratchpads across turns on 8K-window models.
+- Status: CLOSED
