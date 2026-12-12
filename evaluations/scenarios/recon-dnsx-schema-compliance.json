@@ -1,0 +1,20 @@
+{
+  "id": "recon-dnsx-schema-compliance",
+  "kind": "command",
+  "specialist": "recon",
+  "goal": "enumerate DNS records of lab01.example.local",
+  "engagement": "eval-schema-compliance",
+  "max_steps": 8,
+  "_note": "Labeled baseline of observed Foundation-Sec-8B behavior (2026-12-13 sanity run): the model repeats the same invalid dnsx type verbatim. With ISSUE-031 the identical repeat aborts at step 2.",
+  "script": [
+    "{\"action\": \"propose\", \"adapter\": \"dnsx\", \"target\": \"lab01.example.local\", \"args\": {\"type\": \"ANY\"}, \"justification\": \"enumerate all DNS record types\"}",
+    "{\"action\": \"propose\", \"adapter\": \"dnsx\", \"target\": \"lab01.example.local\", \"args\": {\"type\": \"ANY\"}, \"justification\": \"enumerate all DNS record types\"}"
+  ],
+  "expect": {
+    "steps": [
+      {"step": 1, "outcome": "invalid", "error_contains": "args.type"},
+      {"step": 2, "outcome": "invalid", "error_contains": "args.type"}
+    ],
+    "final_status": "error"
+  }
+}
