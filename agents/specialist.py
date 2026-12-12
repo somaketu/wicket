@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Sequence
 from typing import Protocol
 
@@ -18,6 +19,9 @@ from security.gateway import ApprovalGateway
 from security.schemas import ToolRequest
 
 LOGGER = logging.getLogger(__name__)
+
+_THINK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
+_MIN_TRIMMED_HISTORY = 3  # keep [system, initial_goal, latest_turn] pinned
 
 
 class ChatModel(Protocol):
@@ -71,6 +75,14 @@ FEEDBACK_INVALID = (
 )
 
 
+def _compact_assistant_turn(raw: str, max_chars: int = 1200) -> str:
+    """Strip verbose <think> scratchpads before storing in chat history."""
+    cleaned = _THINK_RE.sub("", raw).strip()
+    if not cleaned:
+        cleaned = raw.strip()
+    return cleaned[:max_chars]
+
+
 class SpecialistAgent:
     """Stateful one-specialist loop over the injected chat model."""
 
@@ -85,6 +97,7 @@ class SpecialistAgent:
         num_predict: int = 512,
         max_raw_chars: int = 2000,
         max_history_messages: int = 24,
+        max_history_chars: int = 12_000,
         history: Sequence[dict[str, str]] | None = None,
         start_step: int = 0,
     ) -> None:
@@ -96,17 +109,22 @@ class SpecialistAgent:
         self.num_predict = num_predict
         self.max_raw_chars = max_raw_chars
         self.max_history_messages = max_history_messages
+        self.max_history_chars = max_history_chars
         self._system = build_system_prompt(specialist)
         if history:
-            # Resumed session (Phase 6): trust only role/content pairs and
-            # always re-pin our own system prompt at the front.
-            self._history: list[dict[str, str]] = [
-                {"role": "system", "content": self._system}
-            ] + [
-                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
-                for m in history
-                if m.get("role") != "system"
-            ]
+            # Resumed session (Phase 6): trust only role/content pairs,
+            # compact assistant turns, and always re-pin our system prompt.
+            restored: list[dict[str, str]] = []
+            for m in history:
+                role = str(m.get("role", "user"))
+                if role == "system":
+                    continue
+                content = str(m.get("content", ""))
+                if role == "assistant":
+                    content = _compact_assistant_turn(content)
+                restored.append({"role": role, "content": content})
+            self._history = [{"role": "system", "content": self._system}, *restored]
+            self._trim_history()
         else:
             self._history = [
                 {"role": "system", "content": self._system},
@@ -125,6 +143,7 @@ class SpecialistAgent:
                 "role": "user",
                 "content": f"{self._history[-1]['content']}\n\n{text}",
             }
+            self._trim_history()
             return
         self._append_message("user", text)
 
@@ -132,7 +151,7 @@ class SpecialistAgent:
         self._step_no += 1
         answer = await self.model.chat(self._history, num_predict=self.num_predict)
         raw = answer.answer
-        self._append_message("assistant", raw)
+        self._append_message("assistant", _compact_assistant_turn(raw))
 
         # 1. Parse the decision (repairable failure, not fatal).
         try:
@@ -284,10 +303,18 @@ class SpecialistAgent:
 
     def _append_message(self, role: str, content: str) -> None:
         self._history.append({"role": role, "content": content})
+        self._trim_history()
+
+    def _trim_history(self) -> None:
+        """Keep [system, initial goal] pinned while bounding message count and chars."""
         if len(self._history) > self.max_history_messages:
-            # Always keep [system, initial goal] pinned at the front for 8K context safety.
             keep_tail = self.max_history_messages - 2
             self._history = self._history[:2] + self._history[-keep_tail:]
+        while (
+            len(self._history) > _MIN_TRIMMED_HISTORY
+            and sum(len(m["content"]) for m in self._history) > self.max_history_chars
+        ):
+            del self._history[2]
 
 
 def _first_error(exc: ValidationError) -> str:
