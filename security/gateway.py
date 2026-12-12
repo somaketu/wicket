@@ -259,6 +259,67 @@ class ApprovalGateway:
             stage,
             error[:120],
         )
+    # -- Phase 6: delivery provenance (audit-chain backed) ------------------
+
+    def record_results_delivered(
+        self,
+        specialist: str,
+        engagement: str,
+        task_hashes: list[str],
+        step_count: int = 0,
+    ) -> None:
+        """Record that stored execution results were shown to the specialist.
+
+        Delivery state lives in the tamper-evident audit chain, not in
+        SQLite: it survives a swapped or rebuilt wicket.db and is
+        replay-safe, because _replay() ignores this plural-keyed event type
+        (no task_hash top-level key, no ticket mutation possible).
+        """
+        hashes = sorted({h.strip() for h in task_hashes if h and h.strip()})[:64]
+        if not hashes:
+            return
+        self.audit.append(
+            {
+                "type": "results_delivered",
+                "specialist": specialist,
+                "engagement": engagement,
+                "task_hashes": hashes,
+                "step_count": step_count,
+            }
+        )
+        LOGGER.info(
+            "results delivered for %d ticket(s) to %s (engagement %s)",
+            len(hashes),
+            specialist,
+            engagement,
+        )
+
+    def delivered_results(self, engagement: str) -> set[str]:
+        """Task hashes whose stored results were already shown to the model."""
+        delivered: set[str] = set()
+        for rec in self.audit.records():
+            ev = rec.get("event", {})
+            if (
+                ev.get("type") == "results_delivered"
+                and ev.get("engagement") == engagement
+            ):
+                delivered.update(ev.get("task_hashes", []))
+        return delivered
+
+    def pending_result_hashes(self, engagement: str) -> list[str]:
+        """EXECUTED tickets for this engagement whose results are still pending.
+
+        Single source of truth for feedback delivery: computed from the
+        audit chain alone, so a stale or blank sessions.delivered_json can
+        neither cause re-injection nor suppress delivery.
+        """
+        executed = {
+            t.task_hash
+            for t in self.tickets()
+            if t.state.value == "executed" and t.request.engagement == engagement
+        }
+        return sorted(executed - self.delivered_results(engagement))
+
 
     # -- internals ---------------------------------------------------------
 
