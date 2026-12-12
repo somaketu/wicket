@@ -467,6 +467,19 @@ async def cmd_run(cfg, args) -> int:
     return 0 if session.status == "complete" else 1
 
 
+def cmd_evaluate(cfg, args) -> int:
+    import json
+
+    from evaluations.harness import evaluate, format_report
+
+    report = evaluate(args.scenarios)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_report(report))
+    return 0 if report["overall_pass"] else 1
+
+
 def _add_infra_parsers(sub) -> None:
     p = sub.add_parser("doctor", help="verify environment (GPU, WSL2, Ollama, model, tools)")
     p.add_argument("--config", default=None)
@@ -569,6 +582,20 @@ def _add_agent_parsers(sub) -> None:
     p.add_argument("--max-tokens", type=int, default=512, help="num_predict per decision")
     p.add_argument("--audit", default=None, help="audit log path override")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser(
+        "evaluate",
+        help="run the Phase 7 offline evaluation suite (scripted models, "
+        "no Ollama needed)",
+    )
+    p.add_argument("--config", default=None)
+    p.add_argument(
+        "--scenarios",
+        default=None,
+        help="scenarios directory override (default: evaluations/scenarios)",
+    )
+    p.add_argument("--json", action="store_true", help="print the full JSON report")
+    p.set_defaults(func=cmd_evaluate)
 
 
 def build_parser() -> argparse.ArgumentParser:
