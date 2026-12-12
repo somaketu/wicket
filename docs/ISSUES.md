@@ -294,3 +294,12 @@ Template:
 - Fix: Added `_compact_assistant_turn()` to strip `<think>...</think>` blocks (and cap stored assistant turns at 1,200 chars) in `_history` while preserving full `StepOutcome.raw_answer`, and added a character-budget trimmer (`max_history_chars = 12_000`) to `SpecialistAgent._trim_history()` (invoked on `_append_message()`, `inject()`, and resumed history load) that evicts the oldest middle turns while keeping `[system, initial goal]` pinned.
 - Prevention: Bound multi-turn agent context by character/token budget as well as message count, and never re-feed chain-of-thought `<think>` scratchpads across turns on 8K-window models.
 - Status: CLOSED
+
+## ISSUE-031 agents: identical invalid proposals burned the full strike budget and feedback showed enums instead of examples
+- Date: 2026-12-13
+- Component: agents/orchestrator.py, agents/specialist.py
+- Symptom: During a live `Foundation-Sec-8B-Reasoning` sanity run (`goal="enumerate DNS records"`), the model repeated the exact same invalid `dnsx` proposal (`args.type` outside enum) 3 consecutive times despite receiving the enum validation error, burning full model round-trips until `MAX_CONSECUTIVE_BROKEN` aborted.
+- Root cause: The broken-streak guard counted consecutive attempts rather than canonical proposal identities, and `FEEDBACK_INVALID` printed abstract schema errors without a concrete valid-args example.
+- Fix: (1) `Orchestrator` now tracks a segment-wide map of invalid-proposal signatures (`adapter`, `target`, `args` for parsed decisions; raw-answer prefix for unparseable replies) and aborts immediately at `MAX_IDENTICAL_INVALID = 2` occurrences (including non-consecutive repeats), while varied broken proposals keep the full 3-strike budget. (2) `SpecialistAgent._validate_proposal` appends a literal valid-args JSON example rendered from the live Pydantic `adapter.args_schema().model_dump()` on `args_schema` rejections (degrading cleanly to plain error text for unknown adapters or schemas without defaults).
+- Prevention: Distinguish non-adapting identical repeats from varied recovery attempts, and include live-schema concrete examples in validation feedback for small local models.
+- Status: CLOSED
