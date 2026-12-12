@@ -277,13 +277,18 @@ class SpecialistAgent:
                 error=str(exc),
                 raw=raw,
                 decision=decision,
+                feedback=FEEDBACK_INVALID.format(error=str(exc))
+                + _valid_args_example(decision.adapter or ""),
             )
         except ValidationError as exc:
+            error = f"args.{_first_error(exc)}"
             return self._reject_pre_gateway(
                 stage="args_schema",
-                error=f"args.{_first_error(exc)}",
+                error=error,
                 raw=raw,
                 decision=decision,
+                feedback=FEEDBACK_INVALID.format(error=error)
+                + _valid_args_example(request.adapter),
             )
 
         return request
@@ -321,3 +326,20 @@ def _first_error(exc: ValidationError) -> str:
     e = exc.errors()[0]
     loc = ".".join(str(p) for p in e["loc"]) or "<root>"
     return f"{loc}: {e['msg']}"
+
+
+def _valid_args_example(adapter_name: str) -> str:
+    """Concrete valid-args example rendered from the live adapter schema.
+
+    Small local models handle a literal example far better than an abstract
+    enum buried in a validation error. Rendered from the live Pydantic schema
+    so it can never drift from what the gateway actually accepts. Degrades
+    to an empty string for unknown adapters or schemas with required fields.
+    """
+    try:
+        adapter = get_adapter(adapter_name)
+        payload = adapter.args_schema().model_dump()
+    except (AdapterError, KeyError, ValidationError):
+        return ""
+    rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return f"\n\nValid args example for {adapter_name}: {rendered}"
