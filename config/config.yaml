@@ -20,6 +20,14 @@ ollama:
   temperature: 0.3
   top_p: 0.9
   repeat_penalty: 1.15
+  # Unload previously resident Ollama model from VRAM when switching specialists
+  # so each model stays 100% inside the 12 GB RTX 3060 frame buffer.
+  evict_on_switch: true
+  # Per-specialist model routing (control-plane proposers vs read-only analyst).
+  specialist_models:
+    recon: "qwen2.5-coder:7b"
+    webscan: "qwen2.5-coder:7b"
+    analyst: "foundation-sec-8b-reasoning"
 
 benchmark:
   runs: 5
