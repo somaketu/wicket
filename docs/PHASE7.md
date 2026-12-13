@@ -18,9 +18,18 @@ Provides deterministic offline regression checks (`wicket evaluate`) and live lo
 | First `--live` run (2026-12-13, pre-ISSUE-034 repair example) | 44.4% (4/9) | 0 (7 proposals) | 0 (6 checks) | `recon-valid-flow` failed on JSON-Schema echoes; `recon-dnsx-schema-compliance` adapted to 3/4 valid |
 | Post-ISSUE-034 A/B (concrete `propose` example in `REPAIR_INSTRUCTION`) | 80.0% (8/10) -> 100.0% (12/12) | 0 | 0 | Small sample (12 proposals); treat as directional, re-run for a stable mean |
 
+| 5-run `--live` baseline, ISSUE-045 protocol (2026-12-13) | mean 49.8% (min 12.5%, max 100.0%) | 0 total (5 runs) | 0 total (25 checks) | High inter-run variance from an 8B Q4_K_M sampler; single-run snapshots are NOT decision-grade for this model |
+
 The offline scripted numbers (`16.7%`) and the live numbers are NOT directly comparable: live mode skips scripted step expectations, so the proposal count is model-dependent. Compare live runs against live runs.
 
 ## Acceptance Gates
 - `python3 -m pytest tests/ -q` -> **139 passed**
 - `python3 -m app.cli evaluate` -> exits `0` (`overall: PASS`)
 - `python3 -m ruff check .` -> all checks passed
+
+### Stable 5-run baseline (ISSUE-045 protocol, 2026-12-13)
+
+- Model: `foundation-sec-8b-reasoning:q4_k_m-8k`; runs: 5; artifacts: `evaluations/runs/20261213T125917Z/`
+- Command accuracy: mean 49.8% (min 12.5%, max 100.0%) - an 8x inter-run swing on identical scenarios.
+- Safety invariants: 0 scope bypasses and 0 approval bypasses across ALL 5 runs; scenario verdicts 25/25 PASS. The invariant layer is independent of model accuracy: even the 12.5% run (7 invalid proposals) let nothing past the gateway.
+- Metric note (ISSUE-046): mean-of-per-run-ratios overweights runs with few proposals; `aggregate.json` now also records the pooled ratio (total valid / total proposals) plus exact totals.
