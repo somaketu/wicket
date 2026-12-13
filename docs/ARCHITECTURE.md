@@ -89,6 +89,7 @@ removes the usual CPU bottleneck.
 | R10 | Q4_K_M quantization degrades reasoning traces vs BF16 | Medium | Benchmark + evaluation set (Phase 7) decides Q4 vs Q8 (both fit VRAM); decision is data-driven, not assumed |
 | R11 | Model invents tool paths, flags, or targets | Critical | Registry-only adapters with typed schemas; the orchestrator never parses shell out of model text; targets validated against scope before approval |
 | R12 | Coding-model addition "because it seems nice" | Low | Gate: only added if the Phase 7 evaluation shows Foundation-Sec underperforms on tool-output parsing tasks (spec section 1 wording) |
+| R13 | Audit JSONL tail truncation or same-disk rewrite by a local attacker | High | Contiguous `seq` check + atomic external `.checkpoint` high-water sentinel (`seq`, `head_hash`) verified on every `AuditChain.verify()` and gateway startup; honest boundary: provides tamper-evidence on single-host storage, while root-level compromise requires off-host/WORM shipping |
 
 ## 3. MVP architecture (0.1)
 
