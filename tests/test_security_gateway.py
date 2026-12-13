@@ -390,3 +390,13 @@ def test_truncated_log_makes_gateway_refuse_to_start(audit_path, clock, policy):
         ApprovalGateway(
             make_scope(), policy, AuditChain(audit_path, clock=clock), clock=clock
         )
+
+
+def test_unregistered_naabu_fails_closed_at_risk_and_policy(gateway):
+    """ISSUE-042: naabu has no registered adapter; risk must fail closed to
+    HIGH (not a stale MEDIUM entry in BASE_RISK) and policy must refuse it."""
+    r = classify(make_request(adapter="naabu", args={}))
+    assert r.level == "high"
+    verdict = gateway.submit(make_request(adapter="naabu", args={}))
+    assert not verdict.allowed
+    assert verdict.stage == "policy"
