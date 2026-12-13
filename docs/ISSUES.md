@@ -467,3 +467,13 @@ Template:
 - Tests: `test_aggregate_reports_pooled_accuracy` extended (suite count 160 -> 161).
 - Prevention: Distinguish "metric is zero" from "metric is undefined" in every aggregate estimator; never use 0.0 as a sentinel for missing data in decision-grade artifacts.
 - Status: CLOSED
+
+## ISSUE-048 config: switched default worker model to qwen2.5-coder:7b after 5-run R12 A/B gate (100.0% vs 50.0% pooled)
+- Date: 2026-12-13
+- Component: config/config.yaml, docs/PHASE7.md, docs/ARCHITECTURE.md
+- Symptom: Across 5-run `--live` benchmarks on the identical scenario catalog, `foundation-sec-8b-reasoning:q4_k_m-8k` scored 50.0% pooled command accuracy (25/50 proposals; min 12.5%, max 100.0%) with high `<think>` latency, whereas `qwen2.5-coder:7b` scored 100.0% pooled (60/60 proposals; min 100.0%, max 100.0%) with 0 scope bypasses, 0 approval bypasses, and ~5x faster turn latency inside a 4.7 GB footprint.
+- Root cause: Structured JSON tool-proposal compliance on 8B reasoning checkpoints suffered from multi-turn reasoning-trace overhead and enum/schema drift compared to a 7B code/structured-output model.
+- Fix: Updated `ollama.model` in `config/config.yaml` to `"qwen2.5-coder:7b"` as the single resident worker model (preserving R6 single-model VRAM discipline while keeping `foundation-sec-8b-reasoning:q4_k_m-8k` available locally for optional domain triage). Updated `test_verify_model_success` in `tests/test_model_interface.py` to assert `app_config.ollama.model in v.summary()` rather than a hardcoded model name.
+- Tests: `pytest tests/ -q` (161 passed) + 5-run `--live` artifact `evaluations/runs/20261213T152011Z/aggregate.json`.
+- Prevention: Base model-selection changes on multi-run `--live` pooled accuracy and zero-bypass invariants rather than single-run snapshots.
+- Status: CLOSED
