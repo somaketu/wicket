@@ -384,3 +384,23 @@ Template:
 - Tests: `test_nuclei_args_rejects_url_templates`, `test_nuclei_args_rejects_absolute_traversal_and_empty_templates`, `test_nuclei_args_accepts_local_template_paths_and_globs`, `test_risk_bumps_nuclei_with_explicit_templates`, `test_risk_does_not_bump_nuclei_with_default_templates` (suite count 139 -> 144).
 - Prevention: Validate every tool argument that accepts file paths or selectors with an explicit relative-path allow-list, and test every `BUMP_RULES` regex against the adapter's real Pydantic schema.
 - Status: CLOSED
+
+## ISSUE-040 security/docs: AuditChain.verify() missed tail truncation and ARCHITECTURE.md omitted same-disk truncation risk
+- Date: 2026-12-13
+- Component: security/audit.py, docs/ARCHITECTURE.md
+- Symptom: Deleting trailing lines from `audit.jsonl` (or truncating the file to 0 bytes) left a hash-valid prefix, so `AuditChain.verify()` returned `(True, 0)` and `ApprovalGateway` restarted without detecting missing tail events; `docs/ARCHITECTURE.md` section 2 ranked risks R1–R12 did not explicitly document the same-disk truncation risk and tamper-evidence boundary.
+- Root cause: `AuditChain.verify()` checked per-record `prev`/`hash` links over existing lines without enforcing contiguous `seq` numbering or comparing against an external high-water sequence checkpoint.
+- Fix: Added contiguous `seq == idx` validation in `AuditChain.verify()`, atomic external `<path>.checkpoint` (`{"seq": int, "head_hash": str}`) writes on every `append()`, `verify(min_seq=...)` sentinel enforcement in `security/audit.py`, and documented R13 (audit tail truncation + single-host tamper-evidence vs. off-host WORM boundary) in `docs/ARCHITECTURE.md`.
+- Tests: `test_audit_chain_detects_tail_truncation_via_checkpoint`, `test_audit_chain_detects_truncate_and_reforge_at_checkpoint`, `test_audit_chain_detects_truncation_even_without_checkpoint_via_min_seq`, `test_truncated_log_makes_gateway_refuse_to_start` (suite count 144 -> 148).
+- Prevention: Pair hash-chained append-only logs with an external high-water `(seq, head_hash)` checkpoint and verify both hash continuity and sequence completeness on every read/replay.
+- Status: CLOSED
+
+## ISSUE-041 security: AuditChain.append() overwrote .checkpoint on a truncated log instead of failing closed
+- Date: 2026-12-13
+- Component: security/audit.py
+- Symptom: `test_audit_chain_detects_truncate_and_reforge_at_checkpoint` failed because opening a truncated `audit.jsonl` (1 line while `.checkpoint` recorded `seq=2`) and calling `append()` succeeded and overwrote `.checkpoint` with the forged `seq=2` hash.
+- Root cause: `AuditChain.append()` wrote `_write_checkpoint(self._seq, record["hash"])` unconditionally without verifying the existing log against its checkpoint first.
+- Fix: Added `ok, bad_seq = self.verify()` at the start of `AuditChain.append()` so any tampered or truncated chain raises `AuditChainError` before writing or updating `.checkpoint`.
+- Tests: `test_audit_chain_detects_truncate_and_reforge_at_checkpoint` (148/148 passing).
+- Prevention: Always verify existing integrity and high-water checkpoints before mutating or advancing checkpoint state.
+- Status: CLOSED
