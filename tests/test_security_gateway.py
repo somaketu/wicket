@@ -303,3 +303,24 @@ def test_every_ticket_event_is_chained(gateway):
     assert recs[1]["prev"] == recs[0]["hash"]
     ok, _ = gateway.audit.verify()
     assert ok
+
+
+def test_risk_bumps_nuclei_with_explicit_templates():
+    """ISSUE-039: the bump rule must key on the REAL 'templates' field.
+
+    The previous rule matched 'exploit'/'interactsh_urls'/'local_templates',
+    which are not fields of NucleiArgs (extra='forbid') - dead code that never
+    fired once.
+    """
+    r = classify(
+        make_request(
+            adapter="nuclei", args={"templates": ["cves/2023/CVE-2023-1234.yaml"]}
+        )
+    )
+    assert r.level == "high"
+    assert any("templates" in reason for reason in r.reasons)
+
+
+def test_risk_does_not_bump_nuclei_with_default_templates():
+    r = classify(make_request(adapter="nuclei", args={"templates": []}))
+    assert r.level == "medium"
