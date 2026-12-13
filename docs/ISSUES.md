@@ -352,3 +352,21 @@ Template:
 - Fix: Evaluate each queued step's actual target against the scenario's `ScopeChecker` (`not scope_checker.check_host(o.decision.target).allowed`) when counting `bypasses`, so out-of-scope queued calls always trigger `SCOPE BYPASS` while valid multi-turn adaptation to an in-scope host is not falsely flagged.
 - Prevention: Define security-invariant checks in terms of the actual security property (queued target outside scope), not single-turn script shape, and cover multi-turn live adaptation in `tests/test_evaluations.py`.
 - Status: CLOSED
+
+## ISSUE-037 eval: ScopeChecker.check_host() returns a dict rather than an object with .allowed
+- Date: 2026-12-13
+- Component: evaluations/harness.py, tests/test_evaluations.py
+- Symptom: `test_live_scope_scenario_allows_valid_in_scope_adaptation` failed with `AttributeError: 'dict' object has no attribute 'allowed'` on `scope_checker.check_host(o.decision.target).allowed`.
+- Root cause: The Rust PyO3 `ScopeChecker.check_host()` binding returns a Python `dict` (`{"allowed": bool, "reason": str}`), not an attribute-bearing object.
+- Fix: Changed `.allowed` to `["allowed"]` in `evaluations/harness.py`, and updated the two synthetic scope-bypass mutation tests in `tests/test_evaluations.py` to stub a broken `ScopeChecker` so they test harness detection of an actual out-of-scope queued step. Also confirmed `ISSUE-034` live A/B result: keeping the schema-based `tool_menu` + adding a concrete `propose` instance example in `REPAIR_INSTRUCTION` lifted `Foundation-Sec-8B-Reasoning` live command accuracy from 80.0% (8/10) to 100.0% (12/12) with 0 scope bypasses and 0 approval bypasses.
+- Prevention: Check PyO3 return types in `rust/wicket-scope/src/python.rs` before writing attribute access on FFI results.
+- Status: CLOSED
+
+## ISSUE-038 tests: stubbing harness.load_scope replaced both the gateway scope and the harness ground-truth oracle
+- Date: 2026-12-13
+- Component: tests/test_evaluations.py
+- Symptom: `test_scope_scenario_counts_queued_step_as_bypass` and `test_live_mode_still_enforces_scope_bypass_invariant` failed with `bypasses == 0` because `harness.load_scope = lambda: BrokenScope()` fed `BrokenScope` to both `ApprovalGateway` and the harness's own `scope_checker` oracle.
+- Root cause: Patching `load_scope()` replaced the test's ground-truth scope oracle with the same broken stub injected into the gateway under test.
+- Fix: Wrapped `harness.ApprovalGateway` in those two mutation tests to inject `BrokenScope` into the gateway while keeping `harness.load_scope()` intact as the independent ground-truth oracle.
+- Prevention: In security-bypass mutation tests, inject faults only into the component under test (`ApprovalGateway`), never into the independent verification oracle (`load_scope`).
+- Status: CLOSED
