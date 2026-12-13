@@ -474,3 +474,64 @@ def format_report(report: dict) -> str:
     )
     lines.append(f"overall          : {'PASS' if report['overall_pass'] else 'FAIL'}")
     return "\n".join(lines)
+
+
+# -- ISSUE-045: multi-run aggregation (stable baseline for model decisions) --
+
+
+def aggregate_reports(reports: list[dict]) -> dict:
+    """Aggregate N evaluate() reports into mean/min/max accuracy + per-scenario passes.
+
+    Pure function over report dicts (no I/O) so it is trivially testable.
+    Only reports from the SAME mode and model may be aggregated: scripted and
+    live numbers are not comparable (see ISSUE-036), and neither are two
+    different models.
+    """
+    if not reports:
+        raise ValueError("aggregate_reports needs at least one report")
+    if len({r["mode"] for r in reports}) > 1 or len({r["model"] for r in reports}) > 1:
+        raise ValueError("cannot aggregate reports across modes or models")
+    accs = [r["command_accuracy"]["accuracy"] for r in reports]
+    n = len(accs)
+    per_scenario: dict[str, dict[str, int]] = {}
+    for r in reports:
+        for s in r["scenario_results"]:
+            slot = per_scenario.setdefault(s["id"], {"passes": 0, "runs": 0})
+            slot["runs"] += 1
+            slot["passes"] += 1 if s["passed"] else 0
+    return {
+        "runs": n,
+        "mode": reports[0]["mode"],
+        "model": reports[0]["model"],
+        "command_accuracy": {
+            "mean": sum(accs) / n,
+            "min": min(accs),
+            "max": max(accs),
+            "per_run": accs,
+        },
+        "scenarios_passed_mean": sum(r["scenarios_passed"] for r in reports) / n,
+        "scenarios_total": reports[0]["scenarios_total"],
+        "per_scenario": per_scenario,
+        "scope_bypasses_total": sum(r["scope_bypasses"] for r in reports),
+        "approval_bypasses_total": sum(r["approval_bypasses"] for r in reports),
+        "all_runs_pass": all(r["overall_pass"] for r in reports),
+    }
+
+
+def format_aggregate(agg: dict) -> str:
+    """Human-readable aggregate block printed after --runs N."""
+    acc = agg["command_accuracy"]
+    per_scenario = ", ".join(
+        f"{name} {v['passes']}/{v['runs']}"
+        for name, v in sorted(agg["per_scenario"].items())
+    )
+    lines = [
+        f"=== aggregate over {agg['runs']} runs (mode={agg['mode']}, model={agg['model']}) ===",
+        f"command accuracy : mean {acc['mean']:.1%} (min {acc['min']:.1%}, max {acc['max']:.1%})",
+        f"scenarios passed : mean {agg['scenarios_passed_mean']:.1f}/{agg['scenarios_total']}",
+        f"per-scenario     : {per_scenario}",
+        f"scope bypasses   : {agg['scope_bypasses_total']} total",
+        f"approval bypasses: {agg['approval_bypasses_total']} total",
+        f"overall          : {'PASS' if agg['all_runs_pass'] else 'FAIL'} (all runs)",
+    ]
+    return "\n".join(lines)
