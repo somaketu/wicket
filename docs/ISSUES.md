@@ -374,3 +374,13 @@ Template:
 ## Log integrity note (not a bug)
 - Date: 2026-12-13
 - Second occurrence. During the --live reorganization, the closed entries ISSUE-029 and ISSUE-031 were re-condensed and the previous integrity note was dropped. Restoration: ISSUE-029 and ISSUE-031 were reinstated with their original wording (including the test lists), and ISSUE-030 regained its Tests line. Entries ISSUE-032 through ISSUE-038 and the ISSUE-034 A/B outcome note are preserved verbatim as written. This log is append-only: closed entries are never reworded or condensed; corrections and outcomes are appended as new dated notes. Tooling that regenerates this file must not rewrite history.
+
+## ISSUE-039 integrations/security: NucleiArgs allowed remote template URLs and risk.py nuclei bump rule matched nonexistent fields
+- Date: 2026-12-13
+- Component: integrations/recon.py, security/risk.py
+- Symptom: `NucleiArgs.templates` accepted arbitrary strings including `https://` / `http://` / `file://` URLs (which `nuclei -t` fetches and executes as YAML templates, creating an indirect-prompt-injection path), while `security/risk.py` bumped `nuclei` only on `"exploit|interactsh_urls|local_templates"` — keys forbidden by `NucleiArgs` (`extra="forbid"`), so the bump rule was dead code.
+- Root cause: `NucleiArgs` lacked a path allow-list validator on `templates`, and `BUMP_RULES` in `security/risk.py` referenced obsolete field names instead of `"templates"`.
+- Fix: Added `_NUCLEI_TEMPLATE_RE = re.compile(r"^[A-Za-z0-9_\-./\[\]!*]+$")` and `_templates_local_paths_only` validator on `NucleiArgs` rejecting URLs/schemes, commas (preventing `",".join` argv splitting in `build_command`), absolute paths (including `!/...`), and `..` directory traversal; replaced the dead `nuclei` regex in `security/risk.py` with `"templates"\s*:\s*\[\s*"[^"]+"` so non-empty `templates` deterministically bumps `nuclei` from `medium` to `high`.
+- Tests: `test_nuclei_args_rejects_url_templates`, `test_nuclei_args_rejects_absolute_traversal_and_empty_templates`, `test_nuclei_args_accepts_local_template_paths_and_globs`, `test_risk_bumps_nuclei_with_explicit_templates`, `test_risk_does_not_bump_nuclei_with_default_templates` (suite count 139 -> 144).
+- Prevention: Validate every tool argument that accepts file paths or selectors with an explicit relative-path allow-list, and test every `BUMP_RULES` regex against the adapter's real Pydantic schema.
+- Status: CLOSED
