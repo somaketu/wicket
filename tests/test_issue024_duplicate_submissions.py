@@ -141,3 +141,43 @@ async def test_agent_repeating_executed_proposal_gets_duplicate_feedback(gateway
     types = [r["event"]["type"] for r in gateway.audit.records()]
     assert types.count("proposed") == 1
     assert types.count("duplicate_proposed") == 1
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_halts_duplicate_queued_proposal_loop(gateway):
+    """ISSUE-050: repeating an already-queued proposal pauses cleanly as awaiting_approval."""
+    from agents.orchestrator import Orchestrator
+
+    # 1 initial queue + 2 duplicate repeats -> halts at step 3 instead of burning max_steps=8
+    model = FakeModel([GOOD] * 8)
+    orch = Orchestrator(gateway, model, max_steps=8)
+    session = await orch.run("recon", "enumerate lab01", "lab-demo")
+
+    assert session.status == "awaiting_approval"
+    assert len(session.steps) == 3
+    assert len(session.queued_hashes()) == 1
+    assert "await operator approval" in (session.summary or "")
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_aborts_duplicate_closed_proposal_loop(gateway):
+    """ISSUE-050: repeating an already-executed proposal with no open tickets aborts as error."""
+    from agents.orchestrator import Orchestrator
+
+    # Pre-close the exact GOOD subfinder proposal
+    pre = gateway.submit(
+        make_request(
+            adapter="subfinder",
+            target="lab01.example.local",
+            args={"threads": 10},
+        )
+    ).ticket.task_hash
+    gateway.approve(pre)
+    gateway.mark_executed(pre)
+    model = FakeModel([GOOD] * 6)
+    orch = Orchestrator(gateway, model, max_steps=6)
+    session = await orch.run("recon", "enumerate lab01", "lab-demo")
+
+    assert session.status == "error"
+    assert len(session.steps) == 2
+    assert "closed duplicate proposal" in (session.summary or "")
