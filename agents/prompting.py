@@ -8,7 +8,16 @@ from core.config import PROJECT_ROOT
 from integrations.registry import get_adapter, list_adapters
 
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
-AVAILABLE_SPECIALISTS = ("recon",)
+AVAILABLE_SPECIALISTS = ("recon", "webscan")
+
+# Presentation-level menu filter per persona: which registered adapters the
+# specialist is STEERED toward. This is advice in the system prompt, NOT
+# enforcement - the gateway + policy layer remain the only enforcement point
+# for what actually runs. None = advertise the full live registry.
+SPECIALIST_TOOLS: dict[str, tuple[str, ...] | None] = {
+    "recon": None,
+    "webscan": ("httpx", "nuclei", "uro"),
+}
 
 
 class PromptError(Exception):
@@ -27,10 +36,21 @@ def load_persona(specialist: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def tool_menu() -> str:
-    """Render advertised tools straight from the live registry + Pydantic schemas."""
+def tool_menu(specialist: str | None = None) -> str:
+    """Render advertised tools straight from the live registry + Pydantic schemas.
+
+    With a specialist that has an entry in SPECIALIST_TOOLS, only that
+    persona's subset is advertised; the gateway still validates every
+    proposal against the full policy regardless of what the menu shows.
+    """
+    allowed = SPECIALIST_TOOLS.get(specialist) if specialist else None
+    names = (
+        list_adapters()
+        if allowed is None
+        else [n for n in list_adapters() if n in allowed]
+    )
     lines = ["TOOLS you may propose (exactly these, no others):"]
-    for name in list_adapters():
+    for name in names:
         schema_json = json.dumps(
             get_adapter(name).args_schema.model_json_schema(),
             separators=(",", ":"),
@@ -60,5 +80,9 @@ RULES:
 
 def build_system_prompt(specialist: str) -> str:
     """Full system prompt: persona + live tool menu + decision contract."""
-    parts = [load_persona(specialist).strip(), tool_menu(), DECISION_CONTRACT.strip()]
+    parts = [
+        load_persona(specialist).strip(),
+        tool_menu(specialist),
+        DECISION_CONTRACT.strip(),
+    ]
     return "\n\n".join(parts)
