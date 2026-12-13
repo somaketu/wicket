@@ -43,7 +43,7 @@ def test_default_repo_config_routes_analyst_and_control_plane():
     assert cfg.ollama.evict_on_switch is True
     assert cfg.ollama.model_for("recon") == "qwen2.5-coder:7b"
     assert cfg.ollama.model_for("webscan") == "qwen2.5-coder:7b"
-    assert cfg.ollama.model_for("analyst") == "foundation-sec-8b-reasoning"
+    assert cfg.ollama.model_for("analyst") == "foundation-sec-8b-reasoning:q4_k_m-8k"
 
 
 def test_evict_other_models_unloads_non_target_vram_models():
