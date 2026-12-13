@@ -209,7 +209,7 @@ def _verify_citations(
 def _extract_reply_text(response: Any) -> str:
     if isinstance(response, str):
         return response
-    for attr in ("content", "text", "raw"):
+    for attr in ("answer", "content", "text", "raw"):
         val = getattr(response, attr, None)
         if isinstance(val, str):
             return val
