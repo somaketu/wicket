@@ -497,3 +497,54 @@ Template:
 - Tests: `test_orchestrator_halts_duplicate_queued_proposal_loop`, `test_orchestrator_aborts_duplicate_closed_proposal_loop` (suite count 163 -> 165).
 - Prevention: Bound all non-productive retry loops (invalid, broken, and duplicate proposals) with deterministic circuit breakers in `Orchestrator.run()`.
 - Status: CLOSED
+
+
+## ISSUE-051 agents/analyst: JSON string parsing, unordered hash-prefix resolution, and ReasonedAnswer `.answer` extraction
+- Date: 2026-12-14
+- Component: agents/analyst.py, agents/schemas.py, tests/test_analyst.py
+- Symptom: During initial implementation of the read-only `VulnerabilityAnalyst` specialist (`analyst`), three defects surfaced across unit and live CLI runs: (1) `extract_json_object()` returned a JSON `str` rather than a parsed `dict`, raising `ValidationError` before `_RawAnalystPayload.model_validate()`; (2) `_verify_citations()` iterated `valid_hashes` as an unordered `set` containing both 12-char and 64-char strings, resolving 12-char prefixes (`e7366236dde6`) to themselves instead of the canonical 16-char hash (`e7366236dde6f07f`); and (3) `_extract_reply_text()` checked `("content", "text", "raw")` and missed `.answer`, failing with `unsupported model response type: ReasonedAnswer` on live `ModelInterface.chat()` responses.
+- Root cause: Assumed `extract_json_object()` returned a `dict` (it returns a balanced JSON substring `str`), iterated an unsorted `set` in prefix matching, and omitted `ReasonedAnswer.answer` in `_extract_reply_text()`.
+- Fix: Wrapped `extract_json_object(cleaned)` with `json.loads(...)`, sorted `valid_hashes` longest-first (`sorted(valid_hashes, key=len, reverse=True)`) so prefix lookups deterministically resolve to canonical 16-char hashes, and added `"answer"` as the primary attribute in `_extract_reply_text()` (commit `ebedd6e`).
+- Tests: `test_analyst_synthesizes_grounded_findings_and_strips_hallucinated_hashes`, `test_analyst_repairs_malformed_json_and_handles_empty_engagement`, `test_analyst_accepts_reasoned_answer_from_model_interface` (commit `3d97a67`; suite count 172 -> 177).
+- Prevention: Always validate against real `ModelInterface` return types (`ReasonedAnswer`) in unit tests and sort candidate prefix sets longest-first whenever canonicalizing variable-length hash prefixes.
+- Status: CLOSED
+
+## ISSUE-052 agents/analyst: engagement task-hash resolution missed non-nested audit event shapes
+- Date: 2026-12-14
+- Component: agents/analyst.py, tests/test_analyst.py
+- Symptom: `collect_engagement_evidence()` returned `0` executions in `tests/test_analyst.py` even when `ApprovalGateway` had submitted, approved, and executed a ticket for `engagement="eng-alpha"`.
+- Root cause: `_engagement_task_hashes()` assumed `event.ticket.request.engagement` was the sole audit event nesting structure, whereas `ApprovalGateway.submit()` records engagement metadata directly on `event` / `event.request`.
+- Fix: Updated `_engagement_task_hashes()` in `agents/analyst.py` to inspect `req.get("engagement") or ticket.get("engagement") or ev.get("engagement")` and `ticket.get("task_hash") or ev.get("task_hash")` across all engagement-bearing audit entries.
+- Tests: `test_collect_evidence_neutralizes_stored_delimiter_breakouts`, `test_analyst_synthesizes_grounded_findings_and_strips_hallucinated_hashes`.
+- Prevention: Resolve engagement-to-`task_hash` mappings using the same flexible event accessor pattern used by `reporting/markdown.py` rather than assuming a single nested dictionary layout.
+- Status: CLOSED
+
+## ISSUE-053 cli/routing: per-specialist model routing broke lightweight test doubles (`DummyClient` / `FakeInterface`) in `test_results_feedback.py`
+- Date: 2026-12-14
+- Component: app/cli.py, core/ollama_client.py, core/model_interface.py, tests/test_model_routing.py
+- Symptom: After adding `evict_other_models()` and `ModelInterface.for_model()` to `cmd_run` and `cmd_analyze`, `tests/test_results_feedback.py::test_cmd_run_continue_end_to_end` failed with `AttributeError: 'DummyClient' object has no attribute 'evict_other_models'` and subsequently `AttributeError: 'FakeInterface' object has no attribute 'for_model'`.
+- Root cause: Existing CLI end-to-end tests monkeypatch `AsyncOllamaClient` and `ModelInterface` with minimal duck-typed test doubles that implement only `chat()` and async context manager methods.
+- Fix: Guarded VRAM eviction in `app/cli.py` with `if cfg.ollama.evict_on_switch and hasattr(client, "evict_other_models"):` and constructed `ModelInterface(client, routed_ollama)` using `cfg.ollama.model_copy(update={"model": routed_model})` instead of calling `.for_model()` on the `ModelInterface` constructor result.
+- Tests: `test_cmd_run_continue_end_to_end`, `test_evict_other_models_unloads_non_target_vram_models`, `test_cli_parsers_accept_model_override_on_run_and_analyze` (177/177 passing).
+- Prevention: When adding transport or model-binding hooks inside `app/cli.py`, preserve duck-typed compatibility with minimal test doubles or pass modified `OllamaConfig` instances directly to `ModelInterface`.
+- Status: CLOSED
+
+## ISSUE-054 config: `specialist_models.analyst` defaulted to untagged `foundation-sec-8b-reasoning`, causing HTTP 404 on live Ollama
+- Date: 2026-12-14
+- Component: config/config.yaml, tests/test_model_routing.py
+- Symptom: Running live `python3 -m app.cli analyze --engagement lab-demo` failed with `Model 'foundation-sec-8b-reasoning' not in registry` (`POST /api/chat HTTP 404 Not Found`), whereas `--model deephat-v1-7b:q4_k_m` succeeded.
+- Root cause: Ollama's `require_model()` / `/api/chat` matched `foundation-sec-8b-reasoning:q4_k_m-8k` only when the full colon-qualified tag was specified, whereas `config/config.yaml` omitted `:q4_k_m-8k`.
+- Fix: Updated `ollama.specialist_models.analyst` in `config/config.yaml` (and `tests/test_model_routing.py`) to `"foundation-sec-8b-reasoning:q4_k_m-8k"` (commit `47cad04`, `cfd1e51`).
+- Tests: `test_default_repo_config_routes_analyst_and_control_plane` + live `wicket analyze --engagement lab-demo`.
+- Prevention: Always verify configured model strings against exact `ollama list` tags rather than assuming implicit `:latest` tag resolution for custom-imported GGUF models.
+- Status: CLOSED
+
+## ISSUE-055 cli/analyst: `wicket analyze` default `--max-tokens 1024` truncated `Foundation-Sec-8B-Reasoning` `<think>` traces before JSON output
+- Date: 2026-12-14
+- Component: app/cli.py
+- Symptom: On live `wicket analyze --engagement lab-demo`, `foundation-sec-8b-reasoning:q4_k_m-8k` ran for ~16.8s (~1,008 tokens) and failed with `analysis error: analyst output failed schema validation: No JSON object found in model output`, even though `deephat-v1-7b:q4_k_m` succeeded in 2.5s on the same evidence.
+- Root cause: `Foundation-Sec-8B-Reasoning` emits an explicit multi-step `<think>...</think>` chain-of-thought trace (~800–1,800 tokens) prior to emitting its final JSON object; the initial `--max-tokens 1024` ceiling cut generation off mid-thought before `</think>` and `{...}` were emitted.
+- Fix: Raised the default `--max-tokens` budget on `wicket analyze` in `app/cli.py` from `1024` to `2560` (commit `d0d2d66`). Live `wicket analyze --engagement lab-demo` with `foundation-sec-8b-reasoning:q4_k_m-8k` then completed cleanly with `execution_authority: none` and `report_sha256` recorded in `AuditChain`.
+- Tests: `pytest tests/ -q` (177 passed), `ruff check .` clean, plus live CLI verification on both `foundation-sec-8b-reasoning:q4_k_m-8k` and `deephat-v1-7b:q4_k_m`.
+- Prevention: Allocate at least `2560` output tokens (`num_predict`) for reasoning checkpoints that emit inline `<think>` traces ahead of structured JSON payloads.
+- Status: CLOSED
