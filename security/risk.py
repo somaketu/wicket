@@ -23,7 +23,6 @@ BASE_RISK: dict[str, RiskLevel] = {
     "httpx": RiskLevel.LOW,
     "nmap": RiskLevel.MEDIUM,
     "nuclei": RiskLevel.MEDIUM,
-    "naabu": RiskLevel.MEDIUM,
 }
 
 # (adapter-or-"*", compiled-args-regex, reason): any match bumps the level one
