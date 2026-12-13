@@ -36,7 +36,7 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1 through 7 complete - implemented and tested (`148/148` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1 through 7 complete - implemented and tested (`160/160` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
@@ -61,7 +61,7 @@ scripts/             doctor, benchmark, model import, build.sh (Rust + Go bootst
 rust/wicket-scope/   security core (scope, hashes, audit chain) + PyO3 bindings
 go/wicket-normalize/ tool-output normalizers (nmapnorm)
 config/              config.yaml, scope.yaml, policy.yaml (no secrets, ever)
-tests/               Python unit + acceptance tests (148 passing)
+tests/               Python unit + acceptance tests (160 passing)
 docs/                ARCHITECTURE.md, PHASE1.md, PHASE2.md, PHASE4.md, WALKTHROUGH.md, ISSUES.md
 agents/ knowledge/ storage/   (phases 3, 5-6)
 ```
