@@ -469,8 +469,15 @@ async def cmd_run(cfg, args) -> int:
 
 def cmd_evaluate(cfg, args) -> int:
     import json
+    from datetime import datetime, timezone
 
-    from evaluations.harness import LiveOptions, evaluate, format_report
+    from evaluations.harness import (
+        LiveOptions,
+        aggregate_reports,
+        evaluate,
+        format_aggregate,
+        format_report,
+    )
 
     live_opts = (
         LiveOptions(
@@ -483,12 +490,46 @@ def cmd_evaluate(cfg, args) -> int:
         if args.live
         else None
     )
-    report = evaluate(args.scenarios, live=live_opts)
+    runs = max(1, getattr(args, "runs", 1))
+    reports = [evaluate(args.scenarios, live=live_opts) for _ in range(runs)]
+
+    if runs == 1:
+        report = reports[0]
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(format_report(report))
+        return 0 if report["overall_pass"] else 1
+
+    # --runs N: per-run JSON artifacts under evaluations/runs/<stamp>/ + aggregate
+    from core.config import PROJECT_ROOT
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out_dir = PROJECT_ROOT / "evaluations" / "runs" / stamp
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for i, report in enumerate(reports, start=1):
+        acc = report["command_accuracy"]["accuracy"]
+        print(
+            f"[run {i}/{runs}] mode={report['mode']} model={report['model']} "
+            f"accuracy={acc:.1%} "
+            f"scenarios={report['scenarios_passed']}/{report['scenarios_total']} "
+            f"bypasses(scope/approval)={report['scope_bypasses']}/{report['approval_bypasses']} "
+            f"overall={'PASS' if report['overall_pass'] else 'FAIL'}"
+        )
+        (out_dir / f"run-{i}.json").write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    agg = aggregate_reports(reports)
+    (out_dir / "aggregate.json").write_text(
+        json.dumps(agg, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(json.dumps(agg, indent=2, sort_keys=True))
     else:
-        print(format_report(report))
-    return 0 if report["overall_pass"] else 1
+        print(format_aggregate(agg))
+        print(f"artifacts        : {out_dir.relative_to(PROJECT_ROOT)}/")
+    return 0 if agg["all_runs_pass"] else 1
 
 
 def _add_infra_parsers(sub) -> None:
@@ -635,6 +676,12 @@ def _add_agent_parsers(sub) -> None:
         help="per-scenario wall-clock timeout in seconds for --live mode (default: 90)",
     )
     p.add_argument("--json", action="store_true", help="print the full JSON report")
+    p.add_argument(
+        "--runs",
+        type=int,
+        default=1,
+        help="run the suite N times and aggregate (artifacts under evaluations/runs/; default: 1)",
+    )
     p.set_defaults(func=cmd_evaluate)
 
 
