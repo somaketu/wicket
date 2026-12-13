@@ -240,3 +240,36 @@ def test_analyst_repairs_malformed_json_and_handles_empty_engagement(tmp_path: P
         assert rep.findings[0].evidence_hashes == [t_hash[:16]]
     finally:
         store.close()
+
+
+def test_analyst_accepts_reasoned_answer_from_model_interface(tmp_path: Path):
+    """VulnerabilityAnalyst extracts `.answer` from core.model_interface.ReasonedAnswer."""
+    from core.model_interface import ReasonedAnswer
+    from core.ollama_client import GenerationStats
+
+    class _ReasonedModel:
+        model_name = "deephat-v1-7b:q4_k_m"
+
+        async def chat(self, messages, *, num_predict: int | None = None):
+            payload = json.dumps(
+                {
+                    "executive_summary": "Subfinder completed with zero subdomains discovered.",
+                    "findings": [],
+                    "recommended_next_checks": ["Run dnsx A/AAAA queries on lab01.example.local."],
+                    "prompt_injection_detected": False,
+                    "injection_notes": None,
+                }
+            )
+            return ReasonedAnswer(answer=payload, reasoning="trace", stats=GenerationStats())
+
+    store, audit, _, _ = _seed_store_and_audit(tmp_path, engagement="eng-reasoned")
+    try:
+        report = asyncio.run(
+            VulnerabilityAnalyst(_ReasonedModel()).analyze(
+                store, audit.path, engagement="eng-reasoned"
+            )
+        )
+        assert report.model == "deephat-v1-7b:q4_k_m"
+        assert "Subfinder completed" in report.executive_summary
+    finally:
+        store.close()
