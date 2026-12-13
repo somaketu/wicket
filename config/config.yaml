@@ -6,8 +6,9 @@ ollama:
   # 127.0.0.1 reaches a server bound inside WSL; use the Windows host IP
   # (see `scripts/doctor.py --suggest-host`) if Ollama runs on Windows itself.
   host: "http://127.0.0.1:11434"
-  # Primary model. Expected after `scripts/import_model.sh` (see docs/PHASE1.md).
-  model: "foundation-sec-8b-reasoning:q4_k_m-8k"
+  # Primary worker model (R12 5-run A/B: 100.0% pooled 60/60 vs 50.0% 25/50; ~4.7 GB).
+  # Foundation-Sec-8B remains available in Ollama for security-domain triage.
+  model: "qwen2.5-coder:7b"
   # Context window per spec MVP (8K). The model supports up to 32768;
   # raise here only after benchmarking KV-cache VRAM impact.
   num_ctx: 8192
