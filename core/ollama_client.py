@@ -200,6 +200,49 @@ class AsyncOllamaClient:
         """Full model metadata (`POST /api/show`)."""
         return await self._request("POST", "/api/show", json={"model": model})
 
+    async def running_models(self) -> list[str]:
+        """Return names of models currently loaded in Ollama VRAM (`GET /api/ps`)."""
+        data = await self._request("GET", "/api/ps")
+        if not isinstance(data, dict) or "models" not in data:
+            return []
+        return [
+            str(entry["name"])
+            for entry in (data.get("models") or [])
+            if isinstance(entry, dict) and entry.get("name")
+        ]
+
+    async def unload_model(self, model: str) -> None:
+        """Immediately evict `model` from Ollama VRAM (`keep_alive: 0`)."""
+        await self._request(
+            "POST",
+            "/api/generate",
+            json={"model": model, "keep_alive": 0},
+        )
+
+    async def evict_other_models(self, target_model: str) -> list[str]:
+        """Evict any VRAM-resident model other than `target_model`.
+
+        Returns the list of evicted model names. Fails soft on `/api/ps`
+        errors so mocked transports without `/api/ps` remain unaffected.
+        """
+        try:
+            loaded = await self.running_models()
+        except OllamaError as exc:
+            LOGGER.debug("skipping VRAM eviction check: %s", exc)
+            return []
+
+        evicted: list[str] = []
+        target_base = target_model.split(":", maxsplit=1)[0]
+        for name in loaded:
+            if name == target_model or name.split(":", maxsplit=1)[0] == target_base:
+                continue
+            try:
+                await self.unload_model(name)
+                evicted.append(name)
+            except OllamaError as exc:
+                LOGGER.warning("failed to unload previous model %s: %s", name, exc)
+        return evicted
+
     # ------------------------------------------------------------------ #
     # Generation
     # ------------------------------------------------------------------ #
