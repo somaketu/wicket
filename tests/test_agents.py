@@ -549,3 +549,21 @@ def test_invalid_signature_ignores_justification():
     assert _invalid_signature(a) == _invalid_signature(b)
     healthy = StepOutcome(step=3, raw_answer="ok")
     assert _invalid_signature(healthy) is None
+
+
+# --- ISSUE-034: proactive concrete tool-menu examples + parse repair example ---
+
+
+@pytest.mark.asyncio
+async def test_parse_failure_feedback_includes_concrete_propose_example(gateway):
+    """Unparseable replies (e.g. echoing a JSON Schema without 'action')
+    receive a concrete propose decision example in the repair prompt."""
+    schema_echo = '{"type": "object", "additionalProperties": false}'
+    agent = SpecialistAgent(
+        "recon", "g", "lab-demo", gateway, FakeModel([schema_echo, DONE])
+    )
+    out = await agent.step()
+    assert out.error and "unparseable decision" in out.error
+    feedback = agent.history[-1]["content"]
+    assert '"action":"propose"' in feedback
+    assert "never a JSON Schema" in feedback
