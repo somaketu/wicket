@@ -18,6 +18,64 @@ MAX_CONSECUTIVE_BROKEN = 3
 # feedback, so a repeat demonstrates it cannot adapt. Varied broken proposals
 # still get the full MAX_CONSECUTIVE_BROKEN strikes.
 MAX_IDENTICAL_INVALID = 2
+# Halt a segment when the model repeats an identical duplicate proposal
+# after already receiving FEEDBACK_ALREADY_QUEUED / FEEDBACK_DUPLICATE_CLOSED.
+MAX_IDENTICAL_DUPLICATE = 2
+
+
+def _proposal_signature(outcome: StepOutcome) -> str | None:
+    """Canonical (adapter, target, args) identity of a parsed propose decision."""
+    decision = outcome.decision
+    if decision is None or decision.action != "propose":
+        return None
+    return json.dumps(
+        {
+            "adapter": decision.adapter,
+            "target": decision.target,
+            "args": decision.args,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _check_duplicate_loop(
+    outcome: StepOutcome,
+    seen_queued_hashes: set[str],
+    seen_duplicate: dict[str, list[int]],
+    queued_count: int,
+) -> tuple[str, str] | None:
+    """Track duplicate proposals and return (status, summary) when threshold is hit."""
+    is_queued_dup = (
+        outcome.verdict_stage == "queued"
+        and outcome.ticket_hash is not None
+        and outcome.ticket_hash in seen_queued_hashes
+    )
+    if outcome.verdict_stage == "queued" and outcome.ticket_hash is not None:
+        seen_queued_hashes.add(outcome.ticket_hash)
+
+    if outcome.verdict_stage != "duplicate" and not is_queued_dup:
+        return None
+    dup_sig = _proposal_signature(outcome)
+    if dup_sig is None:
+        return None
+    dup_steps = seen_duplicate.setdefault(dup_sig, [])
+    dup_steps.append(outcome.step)
+    if len(dup_steps) < MAX_IDENTICAL_DUPLICATE:
+        return None
+    if queued_count > 0:
+        return (
+            "awaiting_approval",
+            f"paused at step {outcome.step}: model repeated an identical duplicate "
+            f"proposal {len(dup_steps)}x (first duplicate at step {dup_steps[0]}); "
+            f"{queued_count} ticket(s) await operator approval",
+        )
+    return (
+        "error",
+        f"aborted at step {outcome.step}: repeated an identical closed duplicate "
+        f"proposal {len(dup_steps)}x (first duplicate at step {dup_steps[0]}); "
+        f"the model is not adapting to feedback",
+    )
 
 
 def _invalid_signature(outcome: StepOutcome) -> str | None:
@@ -126,6 +184,8 @@ class Orchestrator:
         # Non-consecutive repeats still abort because the model already saw the
         # feedback for that exact proposal.
         seen_invalid: dict[str, list[int]] = {}
+        seen_queued_hashes: set[str] = set()
+        seen_duplicate: dict[str, list[int]] = {}
 
         def _finish(status: str, summary: str | None) -> AgentSession:
             session.status = status
@@ -169,6 +229,15 @@ class Orchestrator:
                 continue
 
             broken_streak = 0
+            dup_halt = _check_duplicate_loop(
+                outcome,
+                seen_queued_hashes,
+                seen_duplicate,
+                len(session.queued_hashes()),
+            )
+            if dup_halt is not None:
+                return _finish(*dup_halt)
+
             if outcome.decision and outcome.decision.action == "done":
                 return _finish("complete", outcome.decision.summary)
 
