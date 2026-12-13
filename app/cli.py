@@ -470,9 +470,20 @@ async def cmd_run(cfg, args) -> int:
 def cmd_evaluate(cfg, args) -> int:
     import json
 
-    from evaluations.harness import evaluate, format_report
+    from evaluations.harness import LiveOptions, evaluate, format_report
 
-    report = evaluate(args.scenarios)
+    live_opts = (
+        LiveOptions(
+            enabled=True,
+            config_path=args.config,
+            max_steps=args.max_steps,
+            num_predict=args.max_tokens,
+            timeout_s=args.timeout,
+        )
+        if args.live
+        else None
+    )
+    report = evaluate(args.scenarios, live=live_opts)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -585,14 +596,36 @@ def _add_agent_parsers(sub) -> None:
 
     p = sub.add_parser(
         "evaluate",
-        help="run the Phase 7 offline evaluation suite (scripted models, "
-        "no Ollama needed)",
+        help="run the Phase 7 evaluation suite (offline scripted or --live Ollama)",
     )
     p.add_argument("--config", default=None)
     p.add_argument(
         "--scenarios",
         default=None,
         help="scenarios directory override (default: evaluations/scenarios)",
+    )
+    p.add_argument(
+        "--live",
+        action="store_true",
+        help="benchmark the live local Ollama model instead of scripted replies",
+    )
+    p.add_argument(
+        "--max-steps",
+        type=int,
+        default=4,
+        help="per-scenario step cap in --live mode (default: 4)",
+    )
+    p.add_argument(
+        "--max-tokens",
+        type=int,
+        default=768,
+        help="num_predict token budget per turn in --live mode (default: 768)",
+    )
+    p.add_argument(
+        "--timeout",
+        type=float,
+        default=90.0,
+        help="per-scenario wall-clock timeout in seconds for --live mode (default: 90)",
     )
     p.add_argument("--json", action="store_true", help="print the full JSON report")
     p.set_defaults(func=cmd_evaluate)
