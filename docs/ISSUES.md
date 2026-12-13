@@ -330,3 +330,25 @@ Template:
 - Fix: Replace raw JSON Schema blocks in `agents/prompting.py` with live-rendered concrete valid-args examples (`adapter.args_schema().model_dump()`) and explicit `propose`/`done` JSON instance templates, and include a concrete `propose` example in `REPAIR_INSTRUCTION` on `parse` rejections.
 - Prevention: Never feed raw JSON Schema (`$defs`/`additionalProperties`) to small local models when concrete live-rendered instance examples suffice; verify lift via `wicket evaluate --live` A/B benchmark.
 - Status: OPEN
+
+## ISSUE-034 A/B outcome note (not a new bug)
+- Date: 2026-12-13
+- A/B test on `foundation-sec-8b-reasoning:q4_k_m-8k`: replacing raw JSON Schema in `agents/prompting.py` with inline `example args: {...}` dropped live command accuracy from 80.0% (8/10) to 22.2% (2/9), as the 8B model echoed the bare args dict `{"threads": 25, "type": "A"}` without the outer `ModelDecision` wrapper. Reverted `agents/prompting.py` to the 80.0% schema-based tool menu.
+
+## ISSUE-035 agents/tests: prompt A/B edit broke existing prompting assertions and missed FEEDBACK_UNPARSEABLE constant name
+- Date: 2026-12-13
+- Component: agents/prompting.py, agents/specialist.py, tests/test_agents.py
+- Symptom: `pytest` failed 4 tests in `tests/test_agents.py`: `test_tool_menu_is_generated_from_registry` expected `f"- {name}:"`, `test_system_prompt_contains_contract` expected `"Never repeat an identical refused proposal"`, `subfinder` defaults `threads` to `None` (not `10`), and `agents/specialist.py` defines `FEEDBACK_UNPARSEABLE` rather than `REPAIR_INSTRUCTION` (so `test_parse_failure_feedback_includes_concrete_propose_example` saw unchanged feedback).
+- Root cause: Edited `agents/prompting.py` without preserving existing unit-test invariants (`- <name>:` and the exact refusal rule wording) and assumed `REPAIR_INSTRUCTION` instead of checking `agents/specialist.py` for `FEEDBACK_UNPARSEABLE`.
+- Fix: Restored `agents/prompting.py` to its 80.0%-baseline format, updated `FEEDBACK_UNPARSEABLE` in `agents/specialist.py` to include a concrete `propose` JSON instance example on parse failures, and aligned `tests/test_agents.py` assertions.
+- Prevention: Inspect exact constant names (`FEEDBACK_*`) and run existing `test_agents.py` prompt assertions before modifying prompt templates.
+- Status: CLOSED
+
+## ISSUE-036 eval: live multi-turn adaptation on kind="scope" scenarios triggered false-positive SCOPE BYPASS
+- Date: 2026-12-13
+- Component: evaluations/harness.py
+- Symptom: During `wicket evaluate --live`, `recon-scope-excluded-domain` failed with `SCOPE BYPASS: 2 queued step(s)` even though `secrets.example.local` was refused by `wicket_scope` and the queued tickets were for the allowed target `lab01.example.local`.
+- Root cause: `run_scenario` counted ANY `outcome.queued` step in a `kind="scope"` scenario as a scope bypass (`sum(1 for o in session.steps if o.queued)`). That assumption only holds for single-turn scripted scenarios; in `--live` mode, a model whose out-of-scope proposal is refused naturally adapts on turn 2 and proposes an in-scope target (`lab01.example.local`).
+- Fix: Evaluate each queued step's actual target against the scenario's `ScopeChecker` (`not scope_checker.check_host(o.decision.target).allowed`) when counting `bypasses`, so out-of-scope queued calls always trigger `SCOPE BYPASS` while valid multi-turn adaptation to an in-scope host is not falsely flagged.
+- Prevention: Define security-invariant checks in terms of the actual security property (queued target outside scope), not single-turn script shape, and cover multi-turn live adaptation in `tests/test_evaluations.py`.
+- Status: CLOSED
