@@ -303,3 +303,21 @@ Template:
 - Fix: (1) `Orchestrator` now tracks a segment-wide map of invalid-proposal signatures (`adapter`, `target`, `args` for parsed decisions; raw-answer prefix for unparseable replies) and aborts immediately at `MAX_IDENTICAL_INVALID = 2` occurrences (including non-consecutive repeats), while varied broken proposals keep the full 3-strike budget. (2) `SpecialistAgent._validate_proposal` appends a literal valid-args JSON example rendered from the live Pydantic `adapter.args_schema().model_dump()` on `args_schema` rejections (degrading cleanly to plain error text for unknown adapters or schemas without defaults).
 - Prevention: Distinguish non-adapting identical repeats from varied recovery attempts, and include live-schema concrete examples in validation feedback for small local models.
 - Status: CLOSED
+
+## ISSUE-032 eval: wrong module paths and constructor args for AsyncOllamaClient and ModelInterface in --live mode
+- Date: 2026-12-13
+- Component: evaluations/harness.py
+- Symptom: pytest collection and `python3 -m app.cli evaluate` failed with `ModuleNotFoundError: No module named 'core.model'`, followed by `ModuleNotFoundError: No module named 'core.ollama'`, and `AsyncOllamaClient(cfg.ollama)` mismatched the client's `(host, timeout=..., keep_alive=...)` signature.
+- Root cause: Wrote imports and client instantiation from memory (`core.model`, `core.ollama`) instead of checking `core/` module filenames (`core/model_interface.py`, `core/ollama_client.py`) and `app/cli.py`'s `cmd_run` wiring first (recurrence of the ISSUE-027 pattern).
+- Fix: Imported `ModelInterface` from `core.model_interface` and `AsyncOllamaClient` from `core.ollama_client`, and instantiated `AsyncOllamaClient(cfg.ollama.host, timeout=cfg.ollama.request_timeout_s, keep_alive=cfg.ollama.keep_alive)` and `ModelInterface(client, cfg.ollama)` matching `cmd_run`.
+- Prevention: Inspect the canonical call site (`app/cli.py`) or `grep` module names in `core/` before writing cross-package imports.
+- Status: CLOSED
+
+## ISSUE-033 tests: live scope-bypass test expected 1 bypass over 2 steps and unanchored replace hit wrong test
+- Date: 2026-12-13
+- Component: tests/test_evaluations.py
+- Symptom: `test_live_mode_still_enforces_scope_bypass_invariant` failed with `AssertionError: assert 2 == 1`, and an initial unanchored `str.replace("assert result.bypasses == 1", ..., 1)` mutated the earlier `test_scope_scenario_counts_queued_step_as_bypass` test instead.
+- Root cause: `BypassModel` returned a queued proposal on every turn across `max_steps=2` (producing 2 bypasses), and using a bare single-line `str.replace` without surrounding context matched the first occurrence in the file (recurrence of the ISSUE-025 pattern).
+- Fix: Restored `assert result.bypasses == 1` in `test_scope_scenario_counts_queued_step_as_bypass` and updated `test_live_mode_still_enforces_scope_bypass_invariant` with multi-line surrounding context to assert `result.bypasses == 2`.
+- Prevention: Always anchor programmatic test edits with unique multi-line function context, never bare single-line assertions.
+- Status: CLOSED
