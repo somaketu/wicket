@@ -279,3 +279,51 @@ async def test_closed_schemas_reject_unknown_extra_keys(gateway, tmp_path):
         await adapter.execute(
             gateway, h, "lab01.example.local", {"ports": "80", "unknown_flag": True}, "medium"
         )
+
+
+# -- ISSUE-039: nuclei templates must be local relative paths, never URLs ----
+
+
+def test_nuclei_args_rejects_url_templates():
+    """Remote template URLs would let a proposal run attacker-hosted YAML."""
+    nuc = NucleiAdapter()
+    for bad in [
+        "https://attacker.example/evil.yaml",
+        "http://attacker.example/evil.yaml",
+        "file:///etc/evil.yaml",
+        "//attacker.example/evil.yaml",
+        "HTTPS://ATTACKER.EXAMPLE/EVIL.YAML",
+        "c:\\windows\\evil.yaml",
+    ]:
+        with pytest.raises(ValidationError):
+            nuc.args_schema(templates=[bad])
+
+
+def test_nuclei_args_rejects_absolute_traversal_and_empty_templates():
+    nuc = NucleiAdapter()
+    for bad in [
+        "/etc/evil.yaml",
+        "!/etc/evil.yaml",
+        "../escape.yaml",
+        "cves/../escape.yaml",
+        "",
+        "!",
+        "a b.yaml",
+        "a,b",
+    ]:
+        with pytest.raises(ValidationError):
+            nuc.args_schema(templates=[bad])
+
+
+def test_nuclei_args_accepts_local_template_paths_and_globs(tmp_path):
+    nuc = NucleiAdapter(binary=str(_write_exec_script(tmp_path / "nuclei", "")))
+    good = [
+        "cves/2023/CVE-2023-1234.yaml",
+        "cves/*.yaml",
+        "!technologies/",
+        "dns/svc-detect",
+    ]
+    args = nuc.args_schema(templates=good)
+    assert args.templates == good
+    argv, _ = nuc.build_command("lab01.example.local", args)
+    assert argv[argv.index("-t") + 1] == ",".join(good)
