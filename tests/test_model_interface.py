@@ -108,7 +108,7 @@ async def test_verify_model_success(app_config) -> None:
         v = await iface.verify_model()
         assert v.quantization == "Q4_K_M"
         assert v.context_length == 32768
-        assert "foundation-sec-8b-reasoning" in v.summary()
+        assert app_config.ollama.model in v.summary()
 
 
 @pytest.mark.asyncio
