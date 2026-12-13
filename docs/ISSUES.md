@@ -370,3 +370,7 @@ Template:
 - Fix: Wrapped `harness.ApprovalGateway` in those two mutation tests to inject `BrokenScope` into the gateway while keeping `harness.load_scope()` intact as the independent ground-truth oracle.
 - Prevention: In security-bypass mutation tests, inject faults only into the component under test (`ApprovalGateway`), never into the independent verification oracle (`load_scope`).
 - Status: CLOSED
+
+## Log integrity note (not a bug)
+- Date: 2026-12-13
+- Second occurrence. During the --live reorganization, the closed entries ISSUE-029 and ISSUE-031 were re-condensed and the previous integrity note was dropped. Restoration: ISSUE-029 and ISSUE-031 were reinstated with their original wording (including the test lists), and ISSUE-030 regained its Tests line. Entries ISSUE-032 through ISSUE-038 and the ISSUE-034 A/B outcome note are preserved verbatim as written. This log is append-only: closed entries are never reworded or condensed; corrections and outcomes are appended as new dated notes. Tooling that regenerates this file must not rewrite history.
