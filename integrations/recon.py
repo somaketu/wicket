@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from integrations.base import BaseAdapter, resolve_binary
 from integrations.schemas import NormalizedRecord
@@ -144,6 +145,14 @@ class HttpxAdapter(BaseAdapter):
 
 # -- Nuclei ----------------------------------------------------------------
 
+# Allow-list for nuclei template references (ISSUE-039): relative local paths
+# and globs only. The charset deliberately excludes ':' (kills every URL
+# scheme), '~', whitespace, quotes, commas and backslashes. Commas matter
+# because build_command() joins the list into one '-t a,b,c' argv element, so
+# a comma inside a value would silently split one approved template into two
+# unapproved ones.
+_NUCLEI_TEMPLATE_RE = re.compile(r"^[A-Za-z0-9_\-./\[\]!*]+$")
+
 
 class NucleiArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -153,6 +162,34 @@ class NucleiArgs(BaseModel):
         default_factory=lambda: ["medium", "high", "critical"]
     )
     rate_limit: int = Field(default=50, ge=1, le=150)
+
+    @field_validator("templates")
+    @classmethod
+    def _templates_local_paths_only(cls, value: list[str]) -> list[str]:
+        """Reject remote/URL template references before the gateway ever sees them.
+
+        nuclei's -t accepts https:// URLs, which lets a proposal fetch and run
+        attacker-hosted template YAML (an indirect-prompt-injection path). This
+        allow-list makes URL templates structurally impossible instead of
+        relying on the operator reading the args string.
+        """
+        for tpl in value:
+            if not tpl or not _NUCLEI_TEMPLATE_RE.fullmatch(tpl):
+                raise ValueError(
+                    f"template {tpl!r} is not a local template path: only "
+                    "relative paths of [A-Za-z0-9_-./[]!*] are allowed; "
+                    "remote (http/https/file) templates are forbidden"
+                )
+            bare = tpl.lstrip("!")
+            if not bare or bare.startswith("/"):
+                raise ValueError(
+                    f"template {tpl!r} must be a relative path, not absolute"
+                )
+            if ".." in bare.split("/"):
+                raise ValueError(
+                    f"template {tpl!r} must not traverse directories ('..')"
+                )
+        return value
 
 
 class NucleiAdapter(BaseAdapter):
