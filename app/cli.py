@@ -570,7 +570,14 @@ def _add_agent_parsers(sub) -> None:
         help="run a specialist agent; proposals queue for human approval ONLY",
     )
     p.add_argument("--config", default=None)
-    p.add_argument("--specialist", default="recon", help="agent persona (prompts/)")
+    from agents.prompting import AVAILABLE_SPECIALISTS
+
+    p.add_argument(
+        "--specialist",
+        default="recon",
+        choices=list(AVAILABLE_SPECIALISTS),
+        help="agent persona (prompts/)",
+    )
     p.add_argument(
         "--goal",
         default=None,
