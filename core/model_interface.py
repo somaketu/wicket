@@ -136,6 +136,12 @@ class ModelInterface:
     def model_name(self) -> str:
         return self._cfg.model
 
+    def for_model(self, model: str) -> ModelInterface:
+        """Return a ModelInterface bound to `model` sharing the same client & sampling."""
+        if model == self._cfg.model:
+            return self
+        return ModelInterface(self._client, self._cfg.model_copy(update={"model": model}))
+
     def default_options(self, num_predict: int | None = None) -> dict[str, Any]:
         opts: dict[str, Any] = {
             "num_ctx": self._cfg.num_ctx,
