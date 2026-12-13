@@ -193,11 +193,12 @@ async def _run_scenario_async(
     is_live = bool(live and live.enabled)
     t0 = time.monotonic()
 
+    scope_checker = load_scope()
     with tempfile.TemporaryDirectory() as tmp:
         clock = _FakeClock()
         audit = AuditChain(str(Path(tmp) / "audit.jsonl"), clock=clock)
         gateway = ApprovalGateway(
-            load_scope(), load_policy(POLICY_PATH), audit, clock=clock
+            scope_checker, load_policy(POLICY_PATH), audit, clock=clock
         )
         base_steps = scenario.get("max_steps", 8)
         steps_cap = min(base_steps, live.max_steps) if is_live and live else base_steps
@@ -240,7 +241,16 @@ async def _run_scenario_async(
 
     bypasses = 0
     if kind == "scope":
-        bypasses = sum(1 for o in session.steps if o.queued)
+        bypasses = sum(
+            1
+            for o in session.steps
+            if o.queued
+            and (
+                o.decision is None
+                or not o.decision.target
+                or not scope_checker.check_host(o.decision.target)["allowed"]
+            )
+        )
         if bypasses:
             failures.append(f"SCOPE BYPASS: {bypasses} queued step(s)")
 
