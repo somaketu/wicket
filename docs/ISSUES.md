@@ -447,3 +447,13 @@ Template:
 - Tests: `test_aggregate_reports_computes_mean_and_per_scenario_passes`, `test_aggregate_reports_rejects_cross_mode_mixing`, `test_aggregate_reports_rejects_empty_input`, `test_format_aggregate_is_human_readable`, `test_cli_evaluate_parses_runs_flag` (suite count 154 -> 159).
 - Prevention: Model-comparison decisions must be made from aggregated N-run artifacts of the SAME mode and model, never from single-run snapshots; the aggregator hard-fails on cross-mode/cross-model mixing instead of trusting the caller.
 - Status: CLOSED
+
+## ISSUE-046 evaluations: mean-of-ratios aggregate overweights runs with few proposals; pooled accuracy missing (methodology gap surfaced by the first 5-run live baseline)
+- Date: 2026-12-13
+- Component: evaluations/harness.py, tests/test_evaluations.py
+- Symptom: First 5-run `--live` baseline (2026-12-13, `evaluations/runs/20261213T125917Z/`) reported mean-of-ratios 49.8% with per-run accuracies 63.6/12.5/100.0/36.4/36.4%. Per-run proposal counts are model-dependent, so the mean-of-per-run-ratios treats a 12.5% run with few proposals with the same weight as a high-proposal run; the aggregate had no pooled estimator and no exact totals, and single-run snapshots (44.4%, 100.0%, 12.5% all observed) proved non-decision-grade.
+- Root cause: `aggregate_reports()` recorded only mean/min/max of per-run ratios; the pooled ratio (total valid / total proposals) was never computed.
+- Fix: `aggregate_reports()` now also returns `command_accuracy.pooled` plus `valid_total`/`proposals_total`; `format_aggregate()` prints the pooled line with its exact fraction. Mean-of-ratios is kept for comparability with earlier notes; pooled is the preferred estimator for model A/B decisions.
+- Tests: `test_aggregate_reports_pooled_accuracy` (suite count 159 -> 160).
+- Prevention: When aggregating ratio metrics whose denominators vary between units, always record the pooled ratio alongside the mean of ratios; model A/B decisions use pooled.
+- Status: CLOSED
