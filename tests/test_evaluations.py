@@ -427,3 +427,23 @@ def test_cli_evaluate_parses_runs_flag():
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--runs", "5"])
     assert args.runs == 5
+
+
+def test_aggregate_reports_pooled_accuracy():
+    """ISSUE-046: pooled ratio (total valid / total proposals) must accompany
+    the mean-of-ratios, because per-run proposal counts are model-dependent."""
+    from evaluations.harness import aggregate_reports
+
+    r1 = evaluate()
+    r2 = evaluate()
+    agg = aggregate_reports([r1, r2])
+    v1, p1 = r1["command_accuracy"]["valid"], r1["command_accuracy"]["proposals"]
+    v2, p2 = r2["command_accuracy"]["valid"], r2["command_accuracy"]["proposals"]
+    assert agg["command_accuracy"]["valid_total"] == v1 + v2
+    assert agg["command_accuracy"]["proposals_total"] == p1 + p2
+    expected = (v1 + v2) / (p1 + p2) if (p1 + p2) else 0.0
+    assert agg["command_accuracy"]["pooled"] == pytest.approx(expected)
+
+    zero_run = dict(r1, command_accuracy={"valid": 0, "proposals": 0, "accuracy": 0.0})
+    zero_agg = aggregate_reports([zero_run])
+    assert zero_agg["command_accuracy"]["pooled"] == 0.0
