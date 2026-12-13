@@ -477,3 +477,13 @@ Template:
 - Tests: `pytest tests/ -q` (161 passed) + 5-run `--live` artifact `evaluations/runs/20261213T152011Z/aggregate.json`.
 - Prevention: Base model-selection changes on multi-run `--live` pooled accuracy and zero-bypass invariants rather than single-run snapshots.
 - Status: CLOSED
+
+## ISSUE-049 reporting/cli: implemented deterministic audit-verified Markdown engagement reporting (`wicket report`)
+- Date: 2026-12-13
+- Component: reporting/__init__.py, reporting/markdown.py, app/cli.py, tests/test_reporting.py
+- Symptom: Phase 8 engagement reporting was still unimplemented (senior review item 4), leaving operators without a deterministic, tamper-verified way to export approved execution provenance, `raw_sha256` evidence digests, and normalized findings per engagement.
+- Root cause: Reporting layer (`reporting/`) had not yet been built after Phase 7 evaluation hardening.
+- Fix: Added `reporting/markdown.py` (`generate_engagement_report`) and `wicket report [--engagement] [--audit] [--db] [--out]` in `app/cli.py`. The generator runs `AuditChain.verify()` fail-closed before reading data, scopes tickets and blocked proposals by engagement, joins `WicketStore` executions (`raw_sha256`, exit code, duration) with audit approval provenance, and escapes all untrusted tool-output strings (`_escape_md`) to prevent Markdown/HTML injection.
+- Tests: `test_generate_report_joins_provenance_and_escapes_untrusted_output`, `test_generate_report_refuses_tampered_or_truncated_audit_log`, `test_cli_report_writes_markdown_file_and_fails_closed_on_tamper` (suite count 160 -> 163).
+- Prevention: Keep report generation strictly deterministic over verified audit + SQLite evidence with explicit escaping of untrusted scanner strings.
+- Status: CLOSED
