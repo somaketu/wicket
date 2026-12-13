@@ -411,12 +411,22 @@ async def cmd_run(cfg, args) -> int:
             gw, store, args.engagement, pending
         )
 
+        routed_model = cfg.ollama.model_for(
+            specialist, override=getattr(args, "model", None)
+        )
         async with AsyncOllamaClient(
             cfg.ollama.host,
             timeout=cfg.ollama.request_timeout_s,
             keep_alive=cfg.ollama.keep_alive,
         ) as client:
-            iface = ModelInterface(client, cfg.ollama)
+            if cfg.ollama.evict_on_switch and hasattr(client, "evict_other_models"):
+                await client.evict_other_models(routed_model)
+            routed_ollama = (
+                cfg.ollama
+                if routed_model == cfg.ollama.model
+                else cfg.ollama.model_copy(update={"model": routed_model})
+            )
+            iface = ModelInterface(client, routed_ollama)
             orch = Orchestrator(
                 gw, iface, max_steps=args.max_steps, num_predict=args.max_tokens
             )
@@ -638,6 +648,7 @@ def _add_agent_parsers(sub) -> None:
         help="SQLite store path override (sessions + execution results)",
     )
     p.add_argument("--max-steps", type=int, default=8)
+    p.add_argument("--model", default=None, help="override routed Ollama model for this specialist")
     p.add_argument("--max-tokens", type=int, default=512, help="num_predict per decision")
     p.add_argument("--audit", default=None, help="audit log path override")
     p.set_defaults(func=cmd_run)
@@ -685,6 +696,33 @@ def _add_agent_parsers(sub) -> None:
     p.set_defaults(func=cmd_evaluate)
 
     p = sub.add_parser(
+        "analyze",
+        help=(
+            "run the read-only Vulnerability Analyst over stored SQLite scan findings "
+            "(zero execution authority)"
+        ),
+    )
+    p.add_argument("--config", default=None)
+    p.add_argument(
+        "--engagement",
+        default=None,
+        help="engagement name filter (default: all stored executions)",
+    )
+    p.add_argument("--model", default=None, help="override routed Ollama model for analyst")
+    p.add_argument("--goal", default=None, help="optional analytical focus override")
+    p.add_argument("--audit", default=None, help="audit log path override")
+    p.add_argument("--db", default=None, help="SQLite store path override")
+    p.add_argument(
+        "--max-tokens",
+        type=int,
+        default=1024,
+        help="num_predict token budget for analysis synthesis (default: 1024)",
+    )
+    p.add_argument("--json", action="store_true", help="print structured JSON report")
+    p.add_argument("--out", default=None, help="write report to file instead of stdout")
+    p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser(
         "report",
         help="generate a deterministic Markdown report from verified audit + SQLite evidence",
     )
@@ -694,6 +732,73 @@ def _add_agent_parsers(sub) -> None:
     p.add_argument("--db", default=None, help="SQLite store path override")
     p.add_argument("--out", default=None, help="write Markdown report to file instead of stdout")
     p.set_defaults(func=cmd_report)
+
+
+def cmd_analyze(cfg, args) -> int:
+    import json
+
+    from agents.analyst import AnalystError, VulnerabilityAnalyst
+    from core.model_interface import ModelInterface
+    from core.ollama_client import AsyncOllamaClient
+    from security.audit import AuditChain
+    from storage.db import WicketStore
+
+    root = Path(__file__).resolve().parent.parent
+    audit_path = Path(args.audit) if args.audit else root / "logs" / "audit.jsonl"
+    db_path = args.db or _default_db_path()
+
+    audit = AuditChain(audit_path)
+    store = WicketStore(db_path)
+
+    routed_model = cfg.ollama.model_for(
+        "analyst", override=getattr(args, "model", None)
+    )
+
+    async def _run():
+        async with AsyncOllamaClient(
+            cfg.ollama.host,
+            timeout=cfg.ollama.request_timeout_s,
+            keep_alive=cfg.ollama.keep_alive,
+        ) as client:
+            if cfg.ollama.evict_on_switch and hasattr(client, "evict_other_models"):
+                await client.evict_other_models(routed_model)
+            routed_ollama = (
+                cfg.ollama
+                if routed_model == cfg.ollama.model
+                else cfg.ollama.model_copy(update={"model": routed_model})
+            )
+            iface = ModelInterface(client, routed_ollama)
+            analyst = VulnerabilityAnalyst(iface)
+            return await analyst.analyze(
+                store,
+                audit_path,
+                engagement=args.engagement,
+                goal=args.goal,
+                num_predict=args.max_tokens,
+                audit_chain=audit,
+            )
+
+    try:
+        report = asyncio.run(_run())
+    except AnalystError as exc:
+        print(f"analysis error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        store.close()
+
+    rendered = (
+        json.dumps(report.model_dump(), indent=2) + "\n"
+        if args.json
+        else report.brief() + "\n"
+    )
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(f"analysis written to {out_path}")
+    else:
+        print(rendered, end="")
+    return 0
 
 
 def cmd_report(cfg, args) -> int:
