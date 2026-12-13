@@ -567,3 +567,48 @@ async def test_parse_failure_feedback_includes_concrete_propose_example(gateway)
     feedback = agent.history[-1]["content"]
     assert '"action":"propose"' in feedback
     assert "never a JSON Schema" in feedback
+
+
+# -- ISSUE-043: stage-two webscan specialist persona -------------------------
+
+
+def test_webscan_persona_is_registered_and_loadable():
+    from agents.prompting import AVAILABLE_SPECIALISTS, load_persona
+
+    assert "webscan" in AVAILABLE_SPECIALISTS
+    persona = load_persona("webscan")
+    assert "WEBSCAN SPECIALIST" in persona
+    assert "nuclei" in persona  # stage-two tooling named in the persona
+
+
+def test_webscan_tool_menu_advertises_only_stage_two_tools():
+    from agents.prompting import tool_menu
+
+    menu = tool_menu("webscan")
+    for name in ("httpx", "nuclei", "uro"):
+        assert f"- {name}:" in menu
+    for name in ("subfinder", "dnsx", "nmap"):
+        assert f"- {name}:" not in menu
+
+
+def test_recon_tool_menu_still_advertises_full_registry():
+    from agents.prompting import tool_menu
+    from integrations.registry import list_adapters
+
+    menu = tool_menu("recon")
+    for name in list_adapters():
+        assert f"- {name}:" in menu
+
+
+def test_webscan_system_prompt_contains_contract():
+    from agents.prompting import build_system_prompt
+
+    prompt = build_system_prompt("webscan")
+    assert "DECISION CONTRACT" in prompt
+    assert '"action": "propose"' in prompt
+    assert "Never repeat an identical refused proposal" in prompt
+
+
+def test_unknown_specialist_still_refused_issue043():
+    with pytest.raises(PromptError, match="unknown specialist"):
+        build_system_prompt("pentest-everything")
