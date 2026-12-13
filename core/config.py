@@ -40,6 +40,21 @@ class OllamaConfig(BaseModel):
     temperature: float = Field(ge=0.0, le=2.0)
     top_p: float = Field(gt=0.0, le=1.0)
     repeat_penalty: float = Field(default=1.15, ge=0.5, le=2.0)
+    evict_on_switch: bool = True
+    specialist_models: dict[str, str] = Field(default_factory=dict)
+
+    def model_for(self, specialist: str | None, override: str | None = None) -> str:
+        """Resolve effective Ollama model for `specialist`.
+
+        Precedence: explicit CLI override > specialist_models[specialist] > default model.
+        """
+        if override and override.strip():
+            return override.strip()
+        if specialist:
+            mapped = self.specialist_models.get(specialist, "").strip()
+            if mapped:
+                return mapped
+        return self.model
 
 
 class BenchmarkConfig(BaseModel):
