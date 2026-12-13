@@ -414,3 +414,26 @@ Template:
 - Tests: `test_unregistered_naabu_fails_closed_at_risk_and_policy` (suite count 148 -> 149).
 - Prevention: Keep `BASE_RISK` keys strictly in sync with `integrations/registry.py` registered adapters; unknown adapters always default to `RiskLevel.HIGH`.
 - Status: CLOSED
+
+## ISSUE-043 agents/cli: added stage-two webscan specialist persona with a per-specialist tool menu (external-review finding 2)
+- Date: 2026-12-13
+- Component: prompts/webscan_specialist.md, agents/prompting.py, app/cli.py, tests/test_agents.py
+- Symptom: WICKET had exactly one specialist persona (`recon`); the platform was a fortress around one room. The external senior review's second recommendation was a second workflow stage so the product starts being a pipeline rather than a single-stage skeleton.
+- Root cause: `AVAILABLE_SPECIALISTS` was a one-element tuple and `tool_menu()` advertised the full live registry to every persona regardless of stage; there was no stage-two operator workflow.
+- Fix: (1) Added `prompts/webscan_specialist.md`, a stage-two persona that probes only DISCOVERED web surface (cheap-before-expensive: httpx before nuclei) with the same honesty constraints as recon. (2) Registered `webscan` in `AVAILABLE_SPECIALISTS` and added `SPECIALIST_TOOLS` menu filtering: webscan is steered toward httpx/nuclei/uro; recon keeps the full registry. The menu is presentation-level steering only - the gateway + policy layer remain the sole enforcement point, documented in the code. (3) `wicket run --specialist` now uses `choices=list(AVAILABLE_SPECIALISTS)` so a typo fails at argparse instead of mid-engagement. Deliberately NOT in this increment: automatic recon-to-webscan result chaining (separate issue, own honesty semantics).
+- Tests: `test_webscan_persona_is_registered_and_loadable`, `test_webscan_tool_menu_advertises_only_stage_two_tools`, `test_recon_tool_menu_still_advertises_full_registry`, `test_webscan_system_prompt_contains_contract`, `test_unknown_specialist_still_refused_issue043` (suite count 149 -> 154).
+- Prevention: New personas must register in BOTH `AVAILABLE_SPECIALISTS` and `SPECIALIST_TOOLS` (None = full registry) and add a persona file under prompts/; the tool menu is advice, never enforcement.
+- Status: OPEN
+
+## ISSUE-044 workflow: push rejected non-fast-forward after amending a commit on a diverged branch; app/cli.py noqa fix folded into ISSUE-042 docs commit
+- Date: 2026-12-13
+- Component: git workflow (no source change)
+- Symptom: `git push origin main` rejected (non-fast-forward, local behind/diverged from origin/main). Additionally `git commit --amend --no-edit` folded the app/cli.py noqa-removal fix (ISSUE-043 step) into the tip commit `8831125 docs(issues): log ISSUE-042 ...` (2 files changed), so a code change now hides inside a docs-labeled commit. The amend was applied without first verifying the branch's relationship to origin.
+- Root cause: (1) `--amend` used on a branch whose relation to origin/main was not fetched/checked first; (2) origin/main contained commits not present locally, so the push diverged.
+- Fix: Commit the pending ISSUE-043 work first (a rebase requires a clean tree), then `git fetch origin`, print the divergence both directions, `git pull --rebase origin main`, and push again. The amended docs commit message is left as-is rather than rewritten again; its true contents (docs + app/cli.py noqa fix) are documented here.
+- Prevention: Never `--amend` a commit that may already be pushed or when origin/main is not confirmed up to date - prefer small follow-up commits. Before any history-rewriting command run `git fetch && git status -sb` and confirm `main..origin/main` is empty. If a rebase conflicts: abort and inspect, never plain `--force` (only `--force-with-lease` as a conscious last resort).
+- Status: CLOSED
+
+## ISSUE-043 closure note (not a new bug)
+- Date: 2026-12-13
+- First gate run failed ruff with RUF100: the defensive `# noqa: PLC0415` added alongside the new CLI local import referenced a rule not enabled in ruff.toml, so the directive itself was an unused-noqa error. Removed the directive (PLC0415 is not enforced by this config). Re-run gate: 154/154 pytest, ruff clean, offline evaluate overall PASS (command accuracy 16.7% is the scripted offline floor - eval-schema-compliance and eval-slow-adaptation intentionally submit invalid proposals to exercise the ISSUE-031 guard; scope bypasses 0/2, approval bypasses 0/6). ISSUE-043 CLOSED.
