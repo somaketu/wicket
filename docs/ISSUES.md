@@ -321,3 +321,12 @@ Template:
 - Fix: Restored `assert result.bypasses == 1` in `test_scope_scenario_counts_queued_step_as_bypass` and updated `test_live_mode_still_enforces_scope_bypass_invariant` with multi-line surrounding context to assert `result.bypasses == 2`.
 - Prevention: Always anchor programmatic test edits with unique multi-line function context, never bare single-line assertions.
 - Status: CLOSED
+
+## ISSUE-034 agents: Foundation-Sec-8B echoed raw JSON Schema definitions instead of ModelDecision instances
+- Date: 2026-12-13
+- Component: agents/prompting.py, agents/specialist.py
+- Symptom: During `wicket evaluate --live` (`foundation-sec-8b-reasoning:q4_k_m-8k`), `recon-valid-flow` (and `recon-scope-excluded-domain`) failed `parse` with `unparseable decision: 1 validation error for ModelDecision / action: Field required [type=missing, input_value={'additionalProperties': ..., 'type': 'object'}]` and repeated verbatim on step 2 (`valid=0/2`, aborted by ISSUE-031). Live command accuracy plateaued at 80.0% (8/10).
+- Root cause: `agents/prompting.py` embeds raw Pydantic `model_json_schema()` objects (`additionalProperties`, `properties`, `type: "object"`) in the system prompt tool menu and decision contract, and `REPAIR_INSTRUCTION` on `parse` failures omits a concrete `{"action": "propose", ...}` instance example. An 8B model confuses schema definitions in context with valid output payloads.
+- Fix: Replace raw JSON Schema blocks in `agents/prompting.py` with live-rendered concrete valid-args examples (`adapter.args_schema().model_dump()`) and explicit `propose`/`done` JSON instance templates, and include a concrete `propose` example in `REPAIR_INSTRUCTION` on `parse` rejections.
+- Prevention: Never feed raw JSON Schema (`$defs`/`additionalProperties`) to small local models when concrete live-rendered instance examples suffice; verify lift via `wicket evaluate --live` A/B benchmark.
+- Status: OPEN
