@@ -493,6 +493,12 @@ def aggregate_reports(reports: list[dict]) -> dict:
         raise ValueError("cannot aggregate reports across modes or models")
     accs = [r["command_accuracy"]["accuracy"] for r in reports]
     n = len(accs)
+    valid_total = sum(r["command_accuracy"]["valid"] for r in reports)
+    proposals_total = sum(r["command_accuracy"]["proposals"] for r in reports)
+    # Pooled ratio (total valid / total proposals) is the sounder estimator
+    # when per-run proposal counts are model-dependent (ISSUE-046): a run with
+    # 4 proposals must not move the mean as much as a run with 20.
+    pooled = valid_total / proposals_total if proposals_total else 0.0
     per_scenario: dict[str, dict[str, int]] = {}
     for r in reports:
         for s in r["scenario_results"]:
@@ -508,6 +514,9 @@ def aggregate_reports(reports: list[dict]) -> dict:
             "min": min(accs),
             "max": max(accs),
             "per_run": accs,
+            "pooled": pooled,
+            "valid_total": valid_total,
+            "proposals_total": proposals_total,
         },
         "scenarios_passed_mean": sum(r["scenarios_passed"] for r in reports) / n,
         "scenarios_total": reports[0]["scenarios_total"],
@@ -528,6 +537,8 @@ def format_aggregate(agg: dict) -> str:
     lines = [
         f"=== aggregate over {agg['runs']} runs (mode={agg['mode']}, model={agg['model']}) ===",
         f"command accuracy : mean {acc['mean']:.1%} (min {acc['min']:.1%}, max {acc['max']:.1%})",
+        f"pooled accuracy  : {acc['pooled']:.1%} "
+        f"({acc['valid_total']}/{acc['proposals_total']} proposals)",
         f"scenarios passed : mean {agg['scenarios_passed_mean']:.1f}/{agg['scenarios_total']}",
         f"per-scenario     : {per_scenario}",
         f"scope bypasses   : {agg['scope_bypasses_total']} total",
