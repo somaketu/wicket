@@ -36,19 +36,20 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1 through 7 complete - implemented and tested (`160/160` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1 through 8 complete - implemented and tested (`163/163` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
 | Environment doctor, vendor-GGUF import, async Ollama client, reasoning/structured output, benchmark | Local RAG knowledge base (`knowledge/`: ChromaDB + local embeddings) |
-| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + PyO3 bridge) | Markdown/PDF engagement reporting & multi-specialist routing |
+| `wicket-scope` Rust core: scope matching, task-hash approval binding, audit chain (11 Rust tests + PyO3 bridge) | Local PDF export & LoRA fine-tuning (if needed) |
 | `nmapnorm` Go normalizer: nmap XML -> unified JSON records (tested, binary verified) | |
 | Human-approval gateway (`security/`): scope, deterministic risk, YAML policy, single-use task-hash binding, tamper-evident audit chain | |
 | Sandboxed tool adapters (`integrations/`): `nmap` + Go `nmapnorm`, `subfinder`, `dnsx`, `httpx`, `nuclei`, `uro` with Door 2 verification | |
 | SQLite WAL persistence (`storage/`) & specialist agent orchestrator (`agents/`, `prompts/`) | |
 | Closed loop (`agents/results.py`, `run --continue`): executed-ticket results injected into the agent transcript — bounded, untrusted-framed, delivered once; persisted sessions | |
 | Evaluation harness (`evaluations/`, `evaluate [--live]`): offline scripted regression suite + live Ollama benchmarking with zero-bypass invariants | |
-| Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `run`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify`, `evaluate` | |
+| Deterministic reporting (`reporting/`, `report`): audit-verified Markdown engagement reports with `raw_sha256` provenance and Markdown escaping | |
+| Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `run`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify`, `evaluate`, `report` | |
 
 ## Layout
 
@@ -61,7 +62,7 @@ scripts/             doctor, benchmark, model import, build.sh (Rust + Go bootst
 rust/wicket-scope/   security core (scope, hashes, audit chain) + PyO3 bindings
 go/wicket-normalize/ tool-output normalizers (nmapnorm)
 config/              config.yaml, scope.yaml, policy.yaml (no secrets, ever)
-tests/               Python unit + acceptance tests (160 passing)
+tests/               Python unit + acceptance tests (163 passing)
 docs/                ARCHITECTURE.md, PHASE1.md, PHASE2.md, PHASE4.md, WALKTHROUGH.md, ISSUES.md
 agents/ knowledge/ storage/   (phases 3, 5-6)
 ```
