@@ -27,7 +27,7 @@ ollama:
   specialist_models:
     recon: "qwen2.5-coder:7b"
     webscan: "qwen2.5-coder:7b"
-    analyst: "foundation-sec-8b-reasoning"
+    analyst: "foundation-sec-8b-reasoning:q4_k_m-8k"
 
 benchmark:
   runs: 5
