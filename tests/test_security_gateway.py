@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from security.audit import AuditChain
+from security.audit import AuditChain, AuditChainError
 from security.gateway import ApprovalBindingError, ApprovalError, ApprovalGateway, GatewayError
 from security.risk import classify
 from security.schemas import TicketState, ToolRequest
@@ -324,3 +324,69 @@ def test_risk_bumps_nuclei_with_explicit_templates():
 def test_risk_does_not_bump_nuclei_with_default_templates():
     r = classify(make_request(adapter="nuclei", args={"templates": []}))
     assert r.level == "medium"
+
+
+def test_audit_chain_detects_tail_truncation_via_checkpoint(audit):
+    """Deleting the last line(s) leaves a hash-valid prefix, so the external
+    .checkpoint sentinel must catch the truncation at first_bad_seq."""
+    audit.append({"type": "proposed", "adapter": "dnsx"})
+    audit.append({"type": "approved", "adapter": "dnsx"})
+    audit.append({"type": "executed", "adapter": "dnsx"})
+
+    lines = audit.path.read_text().splitlines()
+    audit.path.write_text("\n".join(lines[:2]) + "\n")
+
+    ok, bad_seq = audit.verify()
+    assert not ok and bad_seq == 3
+
+
+def test_audit_chain_detects_truncate_and_reforge_at_checkpoint(audit):
+    """Truncating seq 2 and attempting to append a forged seq 2 raises
+    AuditChainError rather than overwriting the external checkpoint."""
+    audit.append({"type": "proposed", "adapter": "dnsx"})
+    audit.append({"type": "approved", "adapter": "dnsx"})
+
+    lines = audit.path.read_text().splitlines()
+    audit.path.write_text(lines[0] + "\n")
+
+    reopened = AuditChain(audit.path)
+    with pytest.raises(AuditChainError, match="bad seq 2"):
+        reopened.append({"type": "rejected", "adapter": "dnsx"})
+
+    ok, bad_seq = reopened.verify()
+    assert not ok and bad_seq == 2
+
+
+def test_audit_chain_detects_truncation_even_without_checkpoint_via_min_seq(tmp_path):
+    """If an attacker also deletes .checkpoint, an external min_seq sentinel
+    (e.g. from SQLite or operator receipt) still catches tail truncation."""
+    log = tmp_path / "audit.jsonl"
+    chain = AuditChain(log)
+    chain.append({"type": "proposed", "adapter": "dnsx"})
+    chain.append({"type": "approved", "adapter": "dnsx"})
+
+    chain.checkpoint_path.unlink()
+    log.write_text("")
+
+    ok_unbounded, _ = AuditChain(log).verify()
+    assert ok_unbounded
+
+    ok_pinned, bad_seq = AuditChain(log).verify(min_seq=2)
+    assert not ok_pinned and bad_seq == 1
+
+
+def test_truncated_log_makes_gateway_refuse_to_start(audit_path, clock, policy):
+    g1 = ApprovalGateway(
+        make_scope(), policy, AuditChain(audit_path, clock=clock), clock=clock
+    )
+    v = g1.submit(make_request())
+    g1.approve(v.ticket.task_hash, approver="alice")
+
+    log = Path(audit_path)
+    lines = log.read_text().splitlines()
+    log.write_text(lines[0] + "\n")
+
+    with pytest.raises(GatewayError, match="tampered"):
+        ApprovalGateway(
+            make_scope(), policy, AuditChain(audit_path, clock=clock), clock=clock
+        )
