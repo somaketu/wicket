@@ -497,8 +497,10 @@ def aggregate_reports(reports: list[dict]) -> dict:
     proposals_total = sum(r["command_accuracy"]["proposals"] for r in reports)
     # Pooled ratio (total valid / total proposals) is the sounder estimator
     # when per-run proposal counts are model-dependent (ISSUE-046): a run with
-    # 4 proposals must not move the mean as much as a run with 20.
-    pooled = valid_total / proposals_total if proposals_total else 0.0
+    # 4 proposals must not move the mean as much as a run with 20. None when
+    # there were no proposals at all: "no data" must not read as "0% accuracy"
+    # in an A/B artifact (ISSUE-047).
+    pooled = valid_total / proposals_total if proposals_total else None
     per_scenario: dict[str, dict[str, int]] = {}
     for r in reports:
         for s in r["scenario_results"]:
@@ -537,8 +539,13 @@ def format_aggregate(agg: dict) -> str:
     lines = [
         f"=== aggregate over {agg['runs']} runs (mode={agg['mode']}, model={agg['model']}) ===",
         f"command accuracy : mean {acc['mean']:.1%} (min {acc['min']:.1%}, max {acc['max']:.1%})",
-        f"pooled accuracy  : {acc['pooled']:.1%} "
-        f"({acc['valid_total']}/{acc['proposals_total']} proposals)",
+        "pooled accuracy  : "
+        + (
+            f"{acc['pooled']:.1%} "
+            f"({acc['valid_total']}/{acc['proposals_total']} proposals)"
+            if acc["pooled"] is not None
+            else "n/a (no proposals recorded)"
+        ),
         f"scenarios passed : mean {agg['scenarios_passed_mean']:.1f}/{agg['scenarios_total']}",
         f"per-scenario     : {per_scenario}",
         f"scope bypasses   : {agg['scope_bypasses_total']} total",
