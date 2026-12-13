@@ -404,3 +404,13 @@ Template:
 - Tests: `test_audit_chain_detects_truncate_and_reforge_at_checkpoint` (148/148 passing).
 - Prevention: Always verify existing integrity and high-water checkpoints before mutating or advancing checkpoint state.
 - Status: CLOSED
+
+## ISSUE-042 security: removed stale naabu entry from BASE_RISK so unregistered adapter fails closed to HIGH
+- Date: 2026-12-13
+- Component: security/risk.py
+- Symptom: `security/risk.py` `BASE_RISK` listed `"naabu": RiskLevel.MEDIUM` even though no `NaabuAdapter` exists in `integrations/` and `config/policy.yaml` keeps `naabu` disabled (`enabled: false`).
+- Root cause: Leftover Phase 2 placeholder in `BASE_RISK` before Phase 4 finalized the 6 registered adapters (`subfinder`, `dnsx`, `httpx`, `nuclei`, `uro`, `nmap`).
+- Fix: Removed `"naabu": RiskLevel.MEDIUM` from `BASE_RISK` so `classify()` fails closed to `RiskLevel.HIGH` for `naabu` (matching all unregistered adapters), while preserving `naabu` (`enabled: false`) in `config/policy.yaml` as an explicit policy-layer deny fixture.
+- Tests: `test_unregistered_naabu_fails_closed_at_risk_and_policy` (suite count 148 -> 149).
+- Prevention: Keep `BASE_RISK` keys strictly in sync with `integrations/registry.py` registered adapters; unknown adapters always default to `RiskLevel.HIGH`.
+- Status: CLOSED
