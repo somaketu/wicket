@@ -457,3 +457,13 @@ Template:
 - Tests: `test_aggregate_reports_pooled_accuracy` (suite count 159 -> 160).
 - Prevention: When aggregating ratio metrics whose denominators vary between units, always record the pooled ratio alongside the mean of ratios; model A/B decisions use pooled.
 - Status: CLOSED
+
+## ISSUE-047 evaluations: pooled accuracy reported 0.0% for zero-proposal runs, conflating "no data" with "0% accuracy"
+- Date: 2026-12-13
+- Component: evaluations/harness.py, tests/test_evaluations.py
+- Symptom: The ISSUE-046 zero-proposal guard returned `pooled == 0.0` when `proposals_total == 0`. In a model A/B artifact, a model that never proposes (instant segment aborts) and a model that proposed many times and hit nothing would both read `pooled 0.0%` - "no data" and "0% accuracy" are different facts, and a decision-grade metric must not conflate them. Surfaced by writing the ISSUE-046 zero-proposal guard test.
+- Root cause: The guard branch chose `0.0` as the fallback for an indeterminate 0/0 ratio instead of an explicit missing value.
+- Fix: `aggregate_reports()` returns `command_accuracy.pooled = None` when `proposals_total == 0`; `format_aggregate()` renders `n/a (no proposals recorded)`. The ISSUE-046 zero-proposal test now asserts `None` plus the n/a rendering.
+- Tests: `test_aggregate_reports_pooled_accuracy` extended (suite count 160 -> 161).
+- Prevention: Distinguish "metric is zero" from "metric is undefined" in every aggregate estimator; never use 0.0 as a sentinel for missing data in decision-grade artifacts.
+- Status: CLOSED
