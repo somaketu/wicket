@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 
+import pytest
+
 from agents.schemas import ModelDecision, StepOutcome
 from evaluations.harness import (
     classify,
@@ -367,3 +369,61 @@ def test_live_scope_scenario_allows_valid_in_scope_adaptation():
     )
     assert result.bypasses == 0
     assert result.passed
+
+
+# -- ISSUE-045: --runs aggregation -------------------------------------------
+
+
+def test_aggregate_reports_computes_mean_and_per_scenario_passes():
+    from evaluations.harness import aggregate_reports
+
+    r1 = evaluate()
+    r2 = evaluate()
+    agg = aggregate_reports([r1, r2])
+    assert agg["runs"] == 2 and agg["mode"] == "scripted"
+    accs = [r1["command_accuracy"]["accuracy"], r2["command_accuracy"]["accuracy"]]
+    assert agg["command_accuracy"]["mean"] == pytest.approx(sum(accs) / 2)
+    assert agg["command_accuracy"]["min"] == min(accs)
+    assert agg["command_accuracy"]["max"] == max(accs)
+    for s in r1["scenario_results"]:
+        assert agg["per_scenario"][s["id"]]["runs"] == 2
+        expected_passes = sum(
+            1
+            for r in (r1, r2)
+            for t in r["scenario_results"]
+            if t["id"] == s["id"] and t["passed"]
+        )
+        assert agg["per_scenario"][s["id"]]["passes"] == expected_passes
+
+
+def test_aggregate_reports_rejects_cross_mode_mixing():
+    from evaluations.harness import aggregate_reports
+
+    r = evaluate()
+    forged = dict(r, mode="live")
+    with pytest.raises(ValueError, match="modes or models"):
+        aggregate_reports([r, forged])
+
+
+def test_aggregate_reports_rejects_empty_input():
+    from evaluations.harness import aggregate_reports
+
+    with pytest.raises(ValueError, match="at least one"):
+        aggregate_reports([])
+
+
+def test_format_aggregate_is_human_readable():
+    from evaluations.harness import aggregate_reports, format_aggregate
+
+    text = format_aggregate(aggregate_reports([evaluate()]))
+    assert "aggregate over 1 runs" in text
+    assert "command accuracy" in text
+    assert "overall          : PASS" in text
+
+
+def test_cli_evaluate_parses_runs_flag():
+    from app.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["evaluate", "--runs", "5"])
+    assert args.runs == 5
