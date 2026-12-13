@@ -487,3 +487,13 @@ Template:
 - Tests: `test_generate_report_joins_provenance_and_escapes_untrusted_output`, `test_generate_report_refuses_tampered_or_truncated_audit_log`, `test_cli_report_writes_markdown_file_and_fails_closed_on_tamper` (suite count 160 -> 163).
 - Prevention: Keep report generation strictly deterministic over verified audit + SQLite evidence with explicit escaping of untrusted scanner strings.
 - Status: CLOSED
+
+## ISSUE-050 agents/orchestrator: added duplicate-proposal circuit breaker (`MAX_IDENTICAL_DUPLICATE = 2`)
+- Date: 2026-12-13
+- Component: agents/orchestrator.py, tests/test_issue024_duplicate_submissions.py
+- Symptom: During 5-run live benchmarks when no human approved queued tickets mid-segment, models could repeatedly re-propose an identical already-queued or closed ticket across remaining `max_steps` turns despite receiving `FEEDBACK_ALREADY_QUEUED` / `FEEDBACK_DUPLICATE_CLOSED`.
+- Root cause: `SpecialistAgent.step()` emitted `verdict_stage="queued"` even when `verdict.duplicate` was `True`, and `Orchestrator.run()` had a repeat breaker for invalid proposals (`MAX_IDENTICAL_INVALID = 2`) but none for duplicate proposals.
+- Fix: Tracked `seen_queued_hashes` alongside `verdict_stage == "duplicate"` and added `MAX_IDENTICAL_DUPLICATE = 2` in `Orchestrator.run()` (keeping `verdict_stage == "queued"` invariant for `evaluations/harness.py`) so repeating an identical duplicate proposal halts the segment cleanly (`awaiting_approval` when open tickets are queued, `error` when zero tickets are queued).
+- Tests: `test_orchestrator_halts_duplicate_queued_proposal_loop`, `test_orchestrator_aborts_duplicate_closed_proposal_loop` (suite count 163 -> 165).
+- Prevention: Bound all non-productive retry loops (invalid, broken, and duplicate proposals) with deterministic circuit breakers in `Orchestrator.run()`.
+- Status: CLOSED
