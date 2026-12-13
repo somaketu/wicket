@@ -684,6 +684,38 @@ def _add_agent_parsers(sub) -> None:
     )
     p.set_defaults(func=cmd_evaluate)
 
+    p = sub.add_parser(
+        "report",
+        help="generate a deterministic Markdown report from verified audit + SQLite evidence",
+    )
+    p.add_argument("--config", default=None)
+    p.add_argument("--engagement", default=None, help="engagement name filter (default: all)")
+    p.add_argument("--audit", default=None, help="audit log path override")
+    p.add_argument("--db", default=None, help="SQLite store path override")
+    p.add_argument("--out", default=None, help="write Markdown report to file instead of stdout")
+    p.set_defaults(func=cmd_report)
+
+
+def cmd_report(cfg, args) -> int:
+    from reporting.markdown import generate_engagement_report
+
+    root = Path(__file__).resolve().parent.parent
+    audit_path = Path(args.audit) if args.audit else root / "logs" / "audit.jsonl"
+    db_path = args.db or _default_db_path()
+    md = generate_engagement_report(
+        audit_path,
+        db_path,
+        engagement=args.engagement,
+    )
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(md, encoding="utf-8")
+        print(f"report written to {out_path}")
+    else:
+        print(md, end="")
+    return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -715,6 +747,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         from agents.prompting import PromptError
         from integrations.base import AdapterError
+        from reporting.markdown import ReportError
         from security.audit import AuditChainError
         from security.bootstrap import ScopeConfigError
         from security.gateway import GatewayError
@@ -729,6 +762,7 @@ def main(argv: list[str] | None = None) -> int:
                 PromptError,
                 ScopeConfigError,
                 AuditChainError,
+                ReportError,
                 ValueError,
             ),
         ):
