@@ -50,8 +50,9 @@ BUMP_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ),
     (
         "nuclei",
-        re.compile(r'"(?:exploit|interactsh_urls|local_templates)"', re.IGNORECASE),
-        "nuclei exploit/local-template modes can be actively harmful",
+        re.compile(r'"templates"\s*:\s*\[\s*"[^"]+"', re.IGNORECASE),
+        "explicitly selected nuclei templates narrow the run to specific "
+        "vulnerability classes chosen by the proposer",
     ),
     (
         "*",
