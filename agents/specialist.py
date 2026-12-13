@@ -35,8 +35,10 @@ class ChatModel(Protocol):
 
 REPAIR_INSTRUCTION = (
     "Your last reply was not a valid decision: {error}\n"
-    "Reply again with EXACTLY one JSON object per the decision contract. "
-    "No prose, no code fences."
+    "Reply again with EXACTLY one concrete JSON decision object (never a JSON Schema). "
+    "No prose, no code fences. Example:\n"
+    '{{"action":"propose","adapter":"dnsx","target":"lab01.example.local",'
+    '"args":{{"threads":25,"type":"A"}},"justification":"Resolve A records for target."}}'
 )
 
 FEEDBACK_QUEUED = (
