@@ -432,7 +432,7 @@ def test_cli_evaluate_parses_runs_flag():
 def test_aggregate_reports_pooled_accuracy():
     """ISSUE-046: pooled ratio (total valid / total proposals) must accompany
     the mean-of-ratios, because per-run proposal counts are model-dependent."""
-    from evaluations.harness import aggregate_reports
+    from evaluations.harness import aggregate_reports, format_aggregate
 
     r1 = evaluate()
     r2 = evaluate()
@@ -446,4 +446,5 @@ def test_aggregate_reports_pooled_accuracy():
 
     zero_run = dict(r1, command_accuracy={"valid": 0, "proposals": 0, "accuracy": 0.0})
     zero_agg = aggregate_reports([zero_run])
-    assert zero_agg["command_accuracy"]["pooled"] == 0.0
+    assert zero_agg["command_accuracy"]["pooled"] is None  # indeterminate, not 0%
+    assert "n/a (no proposals recorded)" in format_aggregate(zero_agg)
