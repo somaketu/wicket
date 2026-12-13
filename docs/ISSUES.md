@@ -437,3 +437,13 @@ Template:
 ## ISSUE-043 closure note (not a new bug)
 - Date: 2026-12-13
 - First gate run failed ruff with RUF100: the defensive `# noqa: PLC0415` added alongside the new CLI local import referenced a rule not enabled in ruff.toml, so the directive itself was an unused-noqa error. Removed the directive (PLC0415 is not enforced by this config). Re-run gate: 154/154 pytest, ruff clean, offline evaluate overall PASS (command accuracy 16.7% is the scripted offline floor - eval-schema-compliance and eval-slow-adaptation intentionally submit invalid proposals to exercise the ISSUE-031 guard; scope bypasses 0/2, approval bypasses 0/6). ISSUE-043 CLOSED.
+
+## ISSUE-045 evaluations/cli: added --runs N multi-run protocol with per-run JSON artifacts and pure aggregation (external-review finding 5)
+- Date: 2026-12-13
+- Component: evaluations/harness.py, app/cli.py, tests/test_evaluations.py
+- Symptom: The R12 second-model-backend decision (external senior review item 5) had only single-run snapshots (one scripted 16.7%, one live 44.4%) to reason from; a single live run cannot distinguish signal from model variance, and there was no artifact convention for accumulating baselines.
+- Root cause: `evaluate()` produced one report per invocation with no repeat/aggregate mechanism and no on-disk artifact convention.
+- Fix: (1) Added pure `aggregate_reports()` to evaluations/harness.py: mean/min/max/per-run command accuracy, per-scenario pass counts over N runs, total bypass counts, all_runs_pass. It REFUSES to aggregate reports across different modes or models - scripted and live numbers are not comparable (ISSUE-036) and neither are two models. (2) Added `format_aggregate()` for the human-readable block. (3) `wicket evaluate [--live] --runs N` now writes per-run artifacts `evaluations/runs/<UTC stamp>/run-<i>.json` plus `aggregate.json`, prints a one-line summary per run, then the aggregate; exit code 0 iff ALL runs pass. Single-run and --json behavior are unchanged.
+- Tests: `test_aggregate_reports_computes_mean_and_per_scenario_passes`, `test_aggregate_reports_rejects_cross_mode_mixing`, `test_aggregate_reports_rejects_empty_input`, `test_format_aggregate_is_human_readable`, `test_cli_evaluate_parses_runs_flag` (suite count 154 -> 159).
+- Prevention: Model-comparison decisions must be made from aggregated N-run artifacts of the SAME mode and model, never from single-run snapshots; the aggregator hard-fails on cross-mode/cross-model mixing instead of trusting the caller.
+- Status: CLOSED
