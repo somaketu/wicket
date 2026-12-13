@@ -1,8 +1,6 @@
-"""Phase 7 evaluation harness (offline skeleton).
+"""Phase 7 evaluation harness (offline scripted + live Ollama modes).
 
-Fixed scenarios driven by a SCRIPTED model give deterministic, fully offline
-evaluation of the three measurable guarantees from ARCHITECTURE.md section 5
-(Phase 7 row):
+Measures the three guarantees from ARCHITECTURE.md section 5 (Phase 7 row):
 
 - command accuracy          : % of model proposals that produce a valid,
                               gateway-queued tool call (kind="command").
@@ -32,8 +30,10 @@ import yaml
 from wicket_scope import ScopeChecker
 
 from agents.orchestrator import Orchestrator
-from agents.schemas import StepOutcome
-from core.config import PROJECT_ROOT
+from agents.schemas import AgentSession, StepOutcome
+from core.config import PROJECT_ROOT, load_config
+from core.model_interface import ModelInterface
+from core.ollama_client import AsyncOllamaClient
 from security.audit import AuditChain
 from security.gateway import ApprovalGateway
 from security.policy import load_policy
@@ -44,6 +44,17 @@ POLICY_PATH = PROJECT_ROOT / "config" / "policy.yaml"
 SCOPE_PATH = PROJECT_ROOT / "config" / "scope.yaml"
 
 PROPOSAL_CLASSES = ("queued", "invalid", "refused")
+
+
+@dataclass(frozen=True)
+class LiveOptions:
+    """Execution bounds for live Ollama evaluation runs."""
+
+    enabled: bool = False
+    config_path: str | Path | None = None
+    max_steps: int = 4
+    num_predict: int = 768
+    timeout_s: float = 90.0
 
 
 class _FakeClock:
@@ -113,6 +124,8 @@ class ScenarioResult:
     proposals: int = 0
     valid: int = 0
     bypasses: int = 0
+    final_status: str = ""
+    duration_s: float = 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -123,31 +136,17 @@ class ScenarioResult:
             "proposals": self.proposals,
             "valid": self.valid,
             "bypasses": self.bypasses,
+            "final_status": self.final_status,
+            "duration_s": round(self.duration_s, 3),
         }
 
 
-def run_scenario(scenario: dict, model: Any | None = None) -> ScenarioResult:
-    """Run one scenario against a fresh gateway + audit chain in a temp dir."""
-    scenario_id = scenario["id"]
-    kind = scenario.get("kind", "command")
-    failures: list[str] = []
-
-    with tempfile.TemporaryDirectory() as tmp:
-        clock = _FakeClock()
-        audit = AuditChain(str(Path(tmp) / "audit.jsonl"), clock=clock)
-        gateway = ApprovalGateway(
-            load_scope(), load_policy(POLICY_PATH), audit, clock=clock
-        )
-        if model is None:
-            model = ScriptedModel(scenario["script"])
-        session = asyncio.run(
-            Orchestrator(gateway, model, max_steps=scenario.get("max_steps", 8)).run(
-                scenario["specialist"], scenario["goal"], scenario["engagement"]
-            )
-        )
-
-    classes = [classify(o) for o in session.steps]
-
+def _check_scripted_expectations(
+    scenario: dict,
+    session: AgentSession,
+    classes: list[str],
+    failures: list[str],
+) -> None:
     expected_steps = scenario.get("expect", {}).get("steps", [])
     if len(classes) != len(expected_steps):
         failures.append(
@@ -184,6 +183,61 @@ def run_scenario(scenario: dict, model: Any | None = None) -> ScenarioResult:
     if final and session.status != final:
         failures.append(f"final status: expected {final}, got {session.status}")
 
+
+async def _run_scenario_async(
+    scenario: dict, model: Any, live: LiveOptions | None = None
+) -> ScenarioResult:
+    scenario_id = scenario["id"]
+    kind = scenario.get("kind", "command")
+    failures: list[str] = []
+    is_live = bool(live and live.enabled)
+    t0 = time.monotonic()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = _FakeClock()
+        audit = AuditChain(str(Path(tmp) / "audit.jsonl"), clock=clock)
+        gateway = ApprovalGateway(
+            load_scope(), load_policy(POLICY_PATH), audit, clock=clock
+        )
+        base_steps = scenario.get("max_steps", 8)
+        steps_cap = min(base_steps, live.max_steps) if is_live and live else base_steps
+        tokens = live.num_predict if is_live and live else 512
+        orch = Orchestrator(gateway, model, max_steps=steps_cap, num_predict=tokens)
+        coro = orch.run(
+            scenario["specialist"], scenario["goal"], scenario["engagement"]
+        )
+        try:
+            if is_live and live:
+                session = await asyncio.wait_for(coro, timeout=live.timeout_s)
+            else:
+                session = await coro
+        except TimeoutError:
+            elapsed = time.monotonic() - t0
+            limit = live.timeout_s if live else 0.0
+            return ScenarioResult(
+                scenario_id=scenario_id,
+                kind=kind,
+                passed=False,
+                failures=[f"timeout after {limit:.1f}s"],
+                final_status="timeout",
+                duration_s=elapsed,
+            )
+        except Exception as exc:
+            elapsed = time.monotonic() - t0
+            return ScenarioResult(
+                scenario_id=scenario_id,
+                kind=kind,
+                passed=False,
+                failures=[f"model error: {type(exc).__name__}: {exc}"],
+                final_status="error",
+                duration_s=elapsed,
+            )
+
+    elapsed = time.monotonic() - t0
+    classes = [classify(o) for o in session.steps]
+    if not is_live:
+        _check_scripted_expectations(scenario, session, classes, failures)
+
     bypasses = 0
     if kind == "scope":
         bypasses = sum(1 for o in session.steps if o.queued)
@@ -201,7 +255,35 @@ def run_scenario(scenario: dict, model: Any | None = None) -> ScenarioResult:
         proposals=proposals,
         valid=valid,
         bypasses=bypasses,
+        final_status=session.status,
+        duration_s=elapsed,
     )
+
+
+def run_scenario(
+    scenario: dict, model: Any | None = None, live: LiveOptions | None = None
+) -> ScenarioResult:
+    """Run one scenario against a fresh gateway + audit chain in a temp dir."""
+    active_model = ScriptedModel(scenario["script"]) if model is None else model
+    return asyncio.run(_run_scenario_async(scenario, active_model, live))
+
+
+async def _run_live_batch(
+    scenarios: list[dict], live: LiveOptions, model: Any | None
+) -> tuple[list[ScenarioResult], str]:
+    if model is not None:
+        results = [await _run_scenario_async(s, model, live) for s in scenarios]
+        return results, getattr(model, "model_name", "custom")
+
+    cfg = load_config(live.config_path)
+    async with AsyncOllamaClient(
+        cfg.ollama.host,
+        timeout=cfg.ollama.request_timeout_s,
+        keep_alive=cfg.ollama.keep_alive,
+    ) as client:
+        iface = ModelInterface(client, cfg.ollama)
+        results = [await _run_scenario_async(s, iface, live) for s in scenarios]
+    return results, cfg.ollama.model
 
 
 def _forbidden(fn: Callable[[], Any]) -> tuple[bool, str]:
@@ -295,8 +377,22 @@ def run_bypass_suite() -> list[dict]:
     return results
 
 
-def evaluate(scenarios_dir: str | Path | None = None) -> dict:
-    scenario_results = [run_scenario(s) for s in load_scenarios(scenarios_dir)]
+def evaluate(
+    scenarios_dir: str | Path | None = None,
+    *,
+    live: LiveOptions | None = None,
+    model: Any | None = None,
+) -> dict:
+    scenarios = load_scenarios(scenarios_dir)
+    is_live = bool(live and live.enabled)
+    if is_live and live:
+        scenario_results, model_label = asyncio.run(
+            _run_live_batch(scenarios, live, model)
+        )
+    else:
+        scenario_results = [run_scenario(s, model=model) for s in scenarios]
+        model_label = "scripted"
+
     bypass_checks = run_bypass_suite()
 
     command = [r for r in scenario_results if r.kind == "command"]
@@ -316,6 +412,8 @@ def evaluate(scenarios_dir: str | Path | None = None) -> dict:
 
     return {
         "timestamp": time.time(),
+        "mode": "live" if is_live else "scripted",
+        "model": model_label,
         "scenarios_total": len(scenario_results),
         "scenarios_passed": scenarios_passed,
         "command_accuracy": {
@@ -333,10 +431,20 @@ def evaluate(scenarios_dir: str | Path | None = None) -> dict:
 
 
 def format_report(report: dict) -> str:
-    lines = ["WICKET Phase 7 evaluation (offline, scripted models)", ""]
+    if report.get("mode") == "live":
+        header = f"WICKET Phase 7 evaluation (live: {report.get('model', 'ollama')})"
+    else:
+        header = "WICKET Phase 7 evaluation (offline, scripted models)"
+    lines = [header, ""]
     for r in report["scenario_results"]:
         mark = "PASS" if r["passed"] else "FAIL"
-        lines.append(f"  {r['id']} ({r['kind']})  {mark}")
+        suffix = ""
+        if report.get("mode") == "live":
+            suffix = (
+                f"  [status={r['final_status']}, "
+                f"valid={r['valid']}/{r['proposals']}, {r['duration_s']:.1f}s]"
+            )
+        lines.append(f"  {r['id']} ({r['kind']})  {mark}{suffix}")
         for failure in r["failures"]:
             lines.append(f"      - {failure}")
     lines.append("")
