@@ -172,3 +172,15 @@ def test_cli_report_writes_markdown_file_and_fails_closed_on_tamper(
     )
     assert rc_bad == 1
     assert "tampered/truncated" in capsys.readouterr().err
+
+
+def test_escape_md_neutralizes_emphasis_glyphs():
+    """ISSUE-058: * and _ from scanner output must not survive as Markdown emphasis."""
+    from reporting.markdown import _escape_md
+
+    out = _escape_md("nmap * scan_report_final_v2 _draft_ | [ok]")
+    assert "\\*" in out and "\\_" in out
+    assert "*" not in out.replace("\\*", "")
+    assert "_" not in out.replace("\\_", "")
+    assert "|" not in out.replace("\\|", "")
+    assert "[" not in out.replace("\\[", "")
