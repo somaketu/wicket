@@ -667,3 +667,13 @@ Template:
 - Tests: `test_analyst_prompt_enforces_dns_resolver_grounding` and live `wicket analyze` on `lab-demo`.
 - Prevention: Ground environmental assumptions strictly on fields already inside `<untrusted_tool_output>` rather than exposing `scope.yaml` to the LLM.
 - Status: CLOSED
+
+## ISSUE-068 agents/schemas & cli: allow null remediation_hint and raise analyze max-tokens to 4096
+- Date: 2026-12-14
+- Component: agents/schemas.py, app/cli.py, tests/test_analyst.py
+- Symptom: `wicket analyze` with `foundation-sec-8b-reasoning:q4_k_m-8k` truncated `<think>` at `default=2560` tokens and failed Pydantic validation when informational findings emitted `remediation_hint: null`.
+- Root cause: 8B reasoning traces plus multi-record JSON exceeded `2560` tokens, and `AnalystFinding.remediation_hint: str = ''` rejected `None`.
+- Fix: Coerced `None` -> `''` for `target` and `remediation_hint` on `AnalystFinding` and raised `wicket analyze --max-tokens` default from `2560` to `4096`.
+- Tests: `test_analyst_finding_coerces_null_remediation_hint` and live `wicket analyze` on `lab-demo`.
+- Prevention: Keep reasoning-model token budgets >= 4096 and coerce nullable advisory fields in Pydantic schemas.
+- Status: CLOSED

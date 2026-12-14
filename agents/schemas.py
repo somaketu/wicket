@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ModelDecision(BaseModel):
@@ -84,6 +84,13 @@ class AnalystFinding(BaseModel):
     evidence_hashes: list[str] = Field(default_factory=list)
     root_cause: str
     remediation_hint: str = ""
+
+    @field_validator("target", "remediation_hint", mode="before")
+    @classmethod
+    def _none_to_empty_str(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return str(value)
 
 
 class AnalysisReport(BaseModel):

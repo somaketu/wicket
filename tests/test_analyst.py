@@ -392,3 +392,19 @@ def test_analyst_prompt_enforces_dns_resolver_grounding(tmp_path: Path, monkeypa
         assert rep.findings == []
     finally:
         store.close()
+
+def test_analyst_finding_coerces_null_remediation_hint():
+    """Informational findings with null remediation_hint/target normalize cleanly."""
+    from agents.schemas import AnalystFinding
+
+    finding = AnalystFinding(
+        title="Internal split-horizon DNS resolution",
+        severity="info",
+        cwe=None,
+        target=None,
+        evidence_hashes=["f606c2ce601fba65"],
+        root_cause="Lab domain resolved via private RFC 1918 resolver 10.255.99.1.",
+        remediation_hint=None,
+    )
+    assert finding.target == ""
+    assert finding.remediation_hint == ""

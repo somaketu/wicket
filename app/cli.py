@@ -792,8 +792,8 @@ def _add_agent_parsers(sub) -> None:
     p.add_argument(
         "--max-tokens",
         type=int,
-        default=2560,
-        help="num_predict token budget for analysis synthesis (default: 2560)",
+        default=4096,
+        help="num_predict token budget for analysis synthesis (default: 4096)",
     )
     p.add_argument("--json", action="store_true", help="print structured JSON report")
     p.add_argument("--out", default=None, help="write report to file instead of stdout")
