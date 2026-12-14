@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from agents.prompting import PROMPTS_DIR
 from agents.schemas import AnalysisReport, AnalystFinding
@@ -65,6 +65,40 @@ class _RawAnalystPayload(BaseModel):
     recommended_next_checks: list[str] = Field(default_factory=list)
     prompt_injection_detected: bool = False
     injection_notes: str | None = None
+
+    @field_validator("recommended_next_checks", mode="before")
+    @classmethod
+    def _coerce_next_checks(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return [str(value)]
+        out: list[str] = []
+        for item in value:
+            if isinstance(item, str):
+                if item.strip():
+                    out.append(item.strip())
+            elif isinstance(item, dict):
+                target = str(item.get("target") or item.get("host") or "").strip()
+                detail = ""
+                for key in ("check", "action", "description", "rationale", "reason", "detail"):
+                    if item.get(key):
+                        detail = str(item[key]).strip()
+                        break
+                if not detail:
+                    rest = [
+                        str(v).strip()
+                        for k, v in item.items()
+                        if k not in ("target", "host") and v is not None and str(v).strip()
+                    ]
+                    detail = "; ".join(rest)
+                if target and detail:
+                    out.append(f"{target}: {detail}")
+                elif detail or target:
+                    out.append(detail or target)
+            elif item is not None:
+                out.append(str(item).strip())
+        return out
 
 
 def sanitize_untrusted_text(text: str, max_chars: int) -> str:
