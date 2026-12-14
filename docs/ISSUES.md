@@ -677,3 +677,13 @@ Template:
 - Tests: `test_analyst_finding_coerces_null_remediation_hint` and live `wicket analyze` on `lab-demo`.
 - Prevention: Keep reasoning-model token budgets >= 4096 and coerce nullable advisory fields in Pydantic schemas.
 - Status: CLOSED
+
+## ISSUE-069 agents/chaining: extend Tier 1 chaining to nmap port and service discoveries
+- Date: 2026-12-14
+- Component: agents/chaining.py, app/cli.py, tests/test_chaining.py
+- Symptom: Executed `nmap` (`host_ports`) records were ignored by `partition_discoveries`, so open web ports discovered by port scans did not enrich `<untrusted_recon_discoveries>` or generate port-targeted `httpx` drafts.
+- Root cause: `RECON_ADAPTERS` and `DISCOVERY_RECORD_TYPES` in `agents/chaining.py` only ingested `subfinder`/`dnsx` (`subdomain`/`dns`) records.
+- Fix: Extended `partition_discoveries` to ingest `nmap` (`host_ports`) records with strict `state == 'open'` filtering, dual-identifier `ScopeChecker` vetting (blocking excluded-IP / excluded-domain split-identifier bypasses), sanitized `<discovered_service .../>` envelope entries, and port-consolidated `httpx` drafts (`args.ports`) while skipping non-HTTP-only hosts.
+- Tests: `test_nmap_service_chaining_partitions_and_drafts_web_ports` in `tests/test_chaining.py`.
+- Prevention: Require every host/IP identifier attached to multi-field discovery records to pass `ScopeChecker` before entering the prompt envelope or deterministic draft queue.
+- Status: CLOSED

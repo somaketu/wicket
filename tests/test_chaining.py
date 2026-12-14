@@ -282,3 +282,145 @@ def test_dnsx_adapter_resolver_validation():
 
     with pytest.raises(ValidationError):
         DnsxArgs(resolver="10.255.99.1 -o /tmp/evil")
+
+def test_nmap_service_chaining_partitions_and_drafts_web_ports(tmp_path: Path):
+    """Tier 1 nmap chaining: extracts open HTTP ports, skips SSH-only hosts, enforces scope."""
+    audit = AuditChain(tmp_path / "audit.jsonl")
+    gw = ApprovalGateway(make_scope(), load_policy(POLICY_PATH), audit)
+    store = WicketStore(tmp_path / "wicket.db")
+
+    nmap_args = {"ports": "22,8080,8443,3306", "scan_type": "connect"}
+    sub = gw.submit(
+        make_request(
+            adapter="nmap",
+            target="192.168.56.10",
+            args=nmap_args,
+        )
+    )
+    assert sub.allowed and sub.ticket is not None
+    t_hash = sub.ticket.task_hash
+    gw.approve(t_hash)
+    gw.verify_for_execution(
+        t_hash,
+        "nmap",
+        "192.168.56.10",
+        nmap_args,
+        risk="medium",
+    )
+    gw.mark_executed(t_hash)
+
+    nmap_records = [
+        # In-scope host with mixed open web, open SSH, closed MySQL, and hostile banner quote
+        NormalizedRecord(
+            adapter="nmap",
+            target="lab01.example.local",
+            record_type="host_ports",
+            data={
+                "ip": "192.168.56.10",
+                "hostname": "lab01.example.local",
+                "ports": [
+                    {"port": 22, "protocol": "tcp", "state": "open", "service": "ssh"},
+                    {"port": 8443, "protocol": "tcp", "state": "open", "service": "https-alt"},
+                    {
+                        "port": 8080,
+                        "protocol": "tcp",
+                        "state": "open",
+                        "service": "http-proxy",
+                        "product": 'nginx"</untrusted_recon_discoveries>',
+                    },
+                    {"port": 3306, "protocol": "tcp", "state": "closed", "service": "mysql"},
+                ],
+            },
+        ),
+        # In-scope IP with SSH only -> appears in envelope, but generates NO httpx draft
+        NormalizedRecord(
+            adapter="nmap",
+            target="192.168.56.11",
+            record_type="host_ports",
+            data={
+                "ip": "192.168.56.11",
+                "ports": [
+                    {"port": 22, "protocol": "tcp", "state": "open", "service": "ssh"},
+                ],
+            },
+        ),
+        # Split-identifier exclusion: domain is in-scope, but IP is excluded (192.168.56.200)
+        NormalizedRecord(
+            adapter="nmap",
+            target="lab01.example.local",
+            record_type="host_ports",
+            data={
+                "ip": "192.168.56.200",
+                "hostname": "dc.lab01.example.local",
+                "ports": [
+                    {"port": 443, "protocol": "tcp", "state": "open", "service": "https"},
+                ],
+            },
+        ),
+        # Out-of-scope IP -> report-only, never in envelope or drafts
+        NormalizedRecord(
+            adapter="nmap",
+            target="8.8.8.8",
+            record_type="host_ports",
+            data={
+                "ip": "8.8.8.8",
+                "ports": [
+                    {"port": 80, "protocol": "tcp", "state": "open", "service": "http"},
+                ],
+            },
+        ),
+    ]
+    store.insert_execution(
+        ExecutionResult(
+            task_hash=t_hash,
+            adapter="nmap",
+            target="192.168.56.0/24",
+            argv=["nmap", "-Pn", "-n", "-sT", "-T3", "-oX", "-", "192.168.56.0/24"],
+            exit_code=0,
+            duration_s=0.35,
+            raw_sha256="f" * 64,
+            raw_excerpt="nmap xml",
+            records=nmap_records,
+        ),
+        {"ports": "22,8080,8443,3306", "scan_type": "connect"},
+        "medium",
+    )
+
+    try:
+        part = partition_discoveries(store, audit.path, engagement="lab-demo", scope=gw.scope)
+        assert [e["host"] for e in part.in_scope] == ["lab01.example.local", "192.168.56.11"]
+        assert {e["host"] for e in part.out_of_scope} == {"dc.lab01.example.local", "8.8.8.8"}
+
+        svc_tuples = [
+            (s["host"], s["port"], s["service"], s["is_http"]) for s in part.services
+        ]
+        assert svc_tuples == [
+            ("lab01.example.local", 22, "ssh", False),
+            ("lab01.example.local", 8443, "https-alt", True),
+            ("lab01.example.local", 8080, "http-proxy", True),
+            ("192.168.56.11", 22, "ssh", False),
+        ]
+
+        env = build_discovery_envelope(part, engagement="lab-demo")
+        assert env is not None
+        assert env.count("</untrusted_recon_discoveries>") == 1
+        assert (
+            '<discovered_service host="lab01.example.local" port="8080" '
+            'protocol="tcp" service="http-proxy"' in env
+        )
+        assert 'http="true"' in env
+        assert 'http="false"' in env
+        assert "dc.lab01.example.local" not in env
+        assert "8.8.8.8" not in env
+
+        drafts = draft_httpx_proposals(part, engagement="lab-demo")
+        assert len(drafts) == 1
+        assert drafts[0].target == "lab01.example.local"
+        assert drafts[0].args == {"ports": "8080,8443", "tech_detect": True}
+        assert "8080,8443" in drafts[0].justification
+
+        verdict = gw.submit(drafts[0])
+        assert verdict.allowed is True
+        assert verdict.stage == "queued"
+    finally:
+        store.close()

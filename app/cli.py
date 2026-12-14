@@ -406,8 +406,10 @@ def _submit_chain_drafts(gw, partition, engagement: str) -> dict[str, int]:
 
 
 def _print_chain_summary(partition, stats: dict[str, int]) -> None:
+    svcs = getattr(partition, "services", [])
+    svc_note = f", {len(svcs)} open service(s)" if svcs else ""
     print(
-        f"\nchaining (Tier 1): {len(partition.in_scope)} in-scope discovery(ies), "
+        f"\nchaining (Tier 1): {len(partition.in_scope)} in-scope discovery(ies){svc_note}, "
         f"{len(partition.out_of_scope)} out-of-scope, {len(partition.invalid)} invalid"
     )
     if partition.out_of_scope:
