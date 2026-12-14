@@ -588,3 +588,43 @@ Template:
 - Tests: 10 tests in tests/test_chaining.py (suite count 179 -> 189): deterministic scope-gated partition, cross-execution dedupe, gateway-scope identity, envelope containment + bound, delimiter-breakout/wildcard drops, draft queue + gateway dedupe, out-of-scope draft refused at the scope gate (defense in depth), report section render/omit, CLI parser flags.
 - Prevention: Any feature that moves data between trust phases must partition through the exact checker instance the gateway enforces, ship negative tests proving poisoned data cannot reach the next phase's prompt, and never mutate authorization config without its own increment-sized threat model (R14).
 - Status: CLOSED
+
+## ISSUE-060 reporting/markdown: Python 3.10 f-string nested double-quote syntax error
+- Date: 2026-12-14
+- Component: reporting/markdown.py
+- Symptom: `ruff check .` failed with `invalid-syntax: Cannot reuse outer quote character in f-strings on Python 3.10 (syntax was added in Python 3.12)` at lines 261-263 (`f"| `{_escape_md(e["host"], max_len=120)}` ..."`), even though the local Python 3.14 interpreter parsed the file.
+- Root cause: Project lint configuration targets Python 3.10 syntax compatibility, where reusing outer double quotes inside a double-quoted f-string is invalid syntax (PEP 701 landed in Python 3.12).
+- Fix: Replaced double-quoted dictionary keys (`e["host"]`, `e["task_hash"]`, `e["reason"]`) with single quotes (`e['host']`, `e['task_hash']`, `e['reason']`) inside the f-strings.
+- Tests: `ruff check .` clean; `tests/test_chaining.py::test_report_renders_out_of_scope_section_as_report_only` and full `189`-test suite pass.
+- Prevention: Never reuse the outer f-string quote character for inner subscript keys; run `ruff check .` before committing.
+- Status: CLOSED
+
+## ISSUE-061 tests/test_chaining: unused unpacked tuple bindings flagged by RUF059
+- Date: 2026-12-14
+- Component: tests/test_chaining.py
+- Symptom: `ruff check .` reported `RUF059 Unpacked variable 'audit' is never used` (line 211 in `test_out_of_scope_draft_refused_at_scope_gate_defense_in_depth`) and `RUF059 Unpacked variable 'gw' is never used` (line 245 in `test_report_omits_section_when_discoveries_not_requested`).
+- Root cause: `_seed_recon(tmp_path)` returns `(store, audit, gw)`, and two test functions unpacked all three elements without prefixing unused bindings with `_`.
+- Fix: Renamed the unused unpacked bindings to `_audit` and `_gw`.
+- Tests: `ruff check .` clean; `python3 -m pytest tests/test_chaining.py -q` (`10 passed`).
+- Prevention: Prefix unused tuple-unpacking variables with `_` in tests and helpers.
+- Status: CLOSED
+
+## ISSUE-062 app/cli: cmd_run exceeded Ruff 50-statement limit (PLR0915)
+- Date: 2026-12-14
+- Component: app/cli.py
+- Symptom: After wiring `--from-recon` into `cmd_run`, `ruff check .` failed with `PLR0915 Too many statements (52 > 50)` at `async def cmd_run(cfg, args) -> int:`.
+- Root cause: Inlining the `--from-recon` guard, non-webscan warning branch, discovery envelope injection, draft submission, and chain summary output directly inside `cmd_run` increased its body from 45 to 52 statements.
+- Fix: Extracted the `--from-recon` execution hook into `_apply_from_recon(gw, store, args, specialist, pre_messages)` right above `cmd_run`, bringing `cmd_run` down to 46 statements.
+- Tests: `ruff check .` clean; `python3 -m pytest tests/ -q` (`189 passed`); `python3 -m app.cli evaluate` PASS.
+- Prevention: Keep CLI command handlers under the statement ceiling by extracting feature-specific setup hooks into dedicated private helpers.
+- Status: CLOSED
+
+## ISSUE-063 tooling/cli-patch: brittle string anchors and ast.Assign.targets list bug during app/cli.py wiring
+- Date: 2026-12-14
+- Component: app/cli.py (Phase 9 rollout patch scripts)
+- Symptom: Initial patch runs aborted with exit code `1` under `set -euo pipefail` before `app/cli.py` was written, leaving `_prepare_chaining` missing (`ImportError`) and `--from-recon` unrecognized (`SystemExit: 2`) until resolved.
+- Root cause: Two script bugs: (1) literal multi-line string/regex anchors assumed exact function signatures and line wraps that differed from `app/cli.py` on disk, and (2) the first AST patch script passed `ast.Assign.targets` (`list[ast.expr]`) directly to `ast.unparse()`, raising `AttributeError: 'list' object has no attribute '_fields'`.
+- Fix: Replaced text anchors with element-wise `ast.Assign` / `ast.AnnAssign` node inspection, bottom-up line-span replacement, and `ast.parse()` verification prior to writing.
+- Tests: `tests/test_chaining.py::test_prepare_chaining_uses_gateway_scope` and `tests/test_chaining.py::test_cli_parsers_accept_from_recon_and_scope_flags` pass (`189 passed` total).
+- Prevention: Locate Python edit targets via AST traversal with element-wise `targets` iteration (never passing `Assign.targets` directly to `ast.unparse`) and assert post-write invariants before downstream gates.
+- Status: CLOSED
