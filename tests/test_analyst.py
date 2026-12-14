@@ -304,3 +304,19 @@ def test_collect_evidence_escapes_attribute_quotes_in_envelope_header(tmp_path: 
     assert header.count('raw_sha256="') == 1
     assert header.count('task_hash="') == 1
     assert "target=\"lab01.example.local' raw_sha256='deadbeef\"" in header
+
+def test_raw_analyst_payload_coerces_dict_next_checks():
+    from agents.analyst import _RawAnalystPayload
+
+    payload = _RawAnalystPayload(
+        executive_summary="Scoped web service observed.",
+        findings=[],
+        recommended_next_checks=[
+            {"target": "api.lab01.example.local", "check": "Verify TLS cipher suite"},
+            "Confirm HTTP security headers on api.lab01.example.local",
+        ],
+    )
+    assert payload.recommended_next_checks == [
+        "api.lab01.example.local: Verify TLS cipher suite",
+        "Confirm HTTP security headers on api.lab01.example.local",
+    ]
