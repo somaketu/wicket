@@ -41,6 +41,9 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _CLOSE_TAG_RE = re.compile(r"</\s*untrusted_tool_output\s*>", flags=re.IGNORECASE)
 _OPEN_TAG_RE = re.compile(r"<\s*untrusted_tool_output\b[^>]*>", flags=re.IGNORECASE)
 
+_ATTR_GLYPH_RE = re.compile(r'["\\<>]')
+
+
 ANALYST_REPAIR_INSTRUCTION = (
     "Your previous reply was not valid JSON matching the AnalysisReport schema: {error}\n"
     "Reply again with ONLY one JSON object containing keys: "
@@ -72,6 +75,11 @@ def sanitize_untrusted_text(text: str, max_chars: int) -> str:
     if len(cleaned) > max_chars:
         cleaned = cleaned[: max_chars - 3] + "..."
     return cleaned
+
+
+def _escape_attr(text: str) -> str:
+    """Neutralize glyphs that could forge or terminate evidence-envelope attributes."""
+    return _ATTR_GLYPH_RE.sub("'", text)
 
 
 def _engagement_task_hashes(audit_path: Path, engagement: str | None) -> set[str] | None:
@@ -142,9 +150,9 @@ def collect_engagement_evidence(
         recs = store.records(task_hash=t_hash)[:MAX_RECORDS_PER_EXECUTION]
 
         lines = [
-            f'<untrusted_tool_output task_hash="{t_hash[:16]}" '
-            f'adapter="{adapter}" target="{target}" '
-            f'exit_code="{ex.get("exit_code", 0)}" raw_sha256="{r_sha[:16]}">'
+            f'<untrusted_tool_output task_hash="{_escape_attr(t_hash[:16])}" '
+            f'adapter="{_escape_attr(adapter)}" target="{_escape_attr(target)}" '
+            f'exit_code="{ex.get("exit_code", 0)}" raw_sha256="{_escape_attr(r_sha[:16])}">'
         ]
         if recs:
             for r in recs:
