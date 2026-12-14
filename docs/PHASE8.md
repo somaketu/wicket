@@ -24,7 +24,7 @@ Phase 8 completes the WICKET security automation architecture by turning cryptog
 |---|---|---|
 | Rust Scope & Crypto Core | `cd rust/wicket-scope && cargo test` | `11 passed; 0 failed` |
 | Go Output Normalizers | `cd go/wicket-normalize && go test -v ./...` | All packages `PASS` |
-| Python Unit & Invariant Suite | `python3 -m pytest tests/ -q` | `165 passed` |
+| Python Unit & Invariant Suite | `python3 -m pytest tests/ -q` | `178 passed` |
 | Static Analysis & Lint | `python3 -m ruff check .` | `All checks passed!` |
 | Security Evaluation Harness | `python3 -m app.cli evaluate` | `PASS` (0 scope bypasses, 0 approval bypasses) |
 | Environment & Resident Model | `python3 -m app.cli doctor` | `READY FOR PHASE 1 ACCEPTANCE` (`qwen2.5-coder:7b`, Q4_K_M, 4.36 GiB, all 5 CLI tools present) |
