@@ -14,12 +14,12 @@ Connect the two specialist phases into a single operator workflow without lettin
 
 | Layer | Command | Result |
 |---|---|---|
-| Python suite | `python3 -m pytest tests/ -q` | `189 passed` (10 new chaining tests incl. negative/bypass coverage) |
+| Python suite | `python3 -m pytest tests/ -q` | `190 passed` (10 new chaining tests incl. negative/bypass coverage) |
 | Rust core | `cargo test` (rust/wicket-scope) | `11 passed` |
 | Go normalizer | `go test ./...` | PASS |
 | Lint | `ruff check .` | clean |
 | Offline eval | `python3 -m app.cli evaluate` | PASS (0 scope bypasses, 0 approval bypasses) |
-| Live chaining | `wicket run --specialist recon` -> `approve`/`execute` -> `wicket run --specialist webscan --from-recon` -> `wicket report` | pending operator live verification |
+| Live chaining | `wicket run --specialist recon` -> `approve`/`execute` -> `wicket run --specialist webscan --from-recon` -> `wicket report` | PASS (2026-12-14: in-scope routed, out-of-scope refused & reported) |
 
 ## 4. Security Invariants Preserved
 
