@@ -230,6 +230,41 @@ def _render_findings(scoped_records: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def _render_out_of_scope_discoveries(
+    discoveries: list[dict[str, str]] | None,
+) -> list[str]:
+    """Report-only section: recon hosts the ScopeChecker refused (ISSUE-059).
+
+    These hosts were never proposed, queued, or executed. Passing None means
+    "discovery data not requested" and renders no section (backward compat);
+    an empty list renders an explicit empty section.
+    """
+    if discoveries is None:
+        return []
+    lines = ["", "## 4. Recon Discoveries Outside Authorized Scope (Report-Only)", ""]
+    if not discoveries:
+        lines.append("_No out-of-scope recon discoveries recorded._")
+        return lines
+    lines.extend(
+        [
+            "These hosts were found by recon tooling but refused by the Rust "
+            "ScopeChecker. They were never proposed, queued, or executed. "
+            "Authorizing them requires an explicit operator edit to "
+            "config/scope.yaml (Tier 2 scope-expansion tickets are not implemented).",
+            "",
+            "| Host | Source Task | Refusal Reason |",
+            "|---|---|---|",
+        ]
+    )
+    for e in discoveries:
+        lines.append(
+            f"| `{_escape_md(e['host'], max_len=120)}` "
+            f"| `{_escape_md(e['task_hash'][:16], max_len=16)}...` "
+            f"| {_escape_md(e['reason'], max_len=120)} |"
+        )
+    return lines
+
+
 def generate_engagement_report(
     audit_path: str | Path,
     db_path: str | Path,
@@ -237,6 +272,7 @@ def generate_engagement_report(
     engagement: str | None = None,
     min_seq: int | None = None,
     generated_at: datetime | None = None,
+    out_of_scope_discoveries: list[dict[str, str]] | None = None,
 ) -> str:
     """Verify the audit chain and render a deterministic Markdown report."""
     audit = AuditChain(audit_path)
@@ -287,5 +323,6 @@ def generate_engagement_report(
     )
     lines.extend(_render_operations(joined_execs))
     lines.extend(_render_findings(scoped_records))
+    lines.extend(_render_out_of_scope_discoveries(out_of_scope_discoveries))
     lines.append("")
     return "\n".join(lines)
