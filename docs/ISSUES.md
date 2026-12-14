@@ -628,3 +628,13 @@ Template:
 - Tests: `tests/test_chaining.py::test_prepare_chaining_uses_gateway_scope` and `tests/test_chaining.py::test_cli_parsers_accept_from_recon_and_scope_flags` pass (`189 passed` total).
 - Prevention: Locate Python edit targets via AST traversal with element-wise `targets` iteration (never passing `Assign.targets` directly to `ast.unparse`) and assert post-write invariants before downstream gates.
 - Status: CLOSED
+
+## ISSUE-064 agents/analyst: coerce dict-shaped recommended_next_checks items from 8B reasoning models
+- Date: 2026-12-14
+- Component: agents/analyst.py, tests/test_analyst.py
+- Symptom: During live `wicket analyze` verification with `foundation-sec-8b-reasoning:q4_k_m-8k`, `_RawAnalystPayload` failed Pydantic validation (`Input should be a valid string [type=string_type, input_value={'target': '...', ...}, input_type=dict]`) because the 8B reasoning model emitted `recommended_next_checks` entries as JSON objects rather than plain strings.
+- Root cause: `_RawAnalystPayload.recommended_next_checks` declared `list[str]` without a `mode='before'` normalizer for structured dict entries emitted by reasoning models.
+- Fix: Added `@field_validator('recommended_next_checks', mode='before')` (`_coerce_next_checks`) on `_RawAnalystPayload` to deterministically flatten dict entries (`target`/`host` + `check`/`action`/`description`/`rationale`/`reason`) into concise strings while preserving plain string lists.
+- Tests: `test_raw_analyst_payload_coerces_dict_next_checks` (`190 passed` total) and live `wicket analyze` against `foundation-sec-8b-reasoning:q4_k_m-8k` (exit code `0`).
+- Prevention: Normalize structured object variants in `mode='before'` Pydantic validators for free-form LLM list fields.
+- Status: CLOSED
