@@ -260,3 +260,6 @@ than patched later.
   8B model) is decided during Phase 5 planning with the benchmark harness.
 - Coding-model benchmark: deferred to Phase 7 per spec; no model is installed
   without data justifying it.
+
+### Execution-Surface Invariant (2026-12-14)
+- **Rule:** Every execution-capable surface (new adapter, flag validator, or chaining path) must ship with a matching threat-model note in this document and a matching negative/bypass test in `tests/` before merge. Read-only synthesis specialists (`agents/analyst.py`) must remain structurally isolated from `ApprovalGateway` and adapter registries (`execution_authority: none`).
