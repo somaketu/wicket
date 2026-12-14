@@ -19,7 +19,7 @@ Connect the two specialist phases into a single operator workflow without lettin
 | Go normalizer | `go test ./...` | PASS |
 | Lint | `ruff check .` | clean |
 | Offline eval | `python3 -m app.cli evaluate` | PASS (0 scope bypasses, 0 approval bypasses) |
-| Live chaining | `wicket run --specialist recon` -> `approve`/`execute` -> `wicket run --specialist webscan --from-recon` -> `wicket report` | PASS (2026-12-14: in-scope routed, out-of-scope refused & reported) |
+| Live chaining | `wicket run --specialist recon` -> `approve`/`execute` -> `wicket run --specialist webscan --from-recon` -> `wicket report` | PENDING - planned: recon run -> approve/execute -> `run --specialist webscan --from-recon` -> `report` |
 
 ## 4. Security Invariants Preserved
 

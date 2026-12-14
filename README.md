@@ -36,7 +36,7 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1 through 8 complete - implemented and tested (`190/190` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1 through 9 (Tier 1 chaining) complete - implemented and tested (`190/190` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|

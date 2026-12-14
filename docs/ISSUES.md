@@ -595,7 +595,7 @@ Template:
 - Symptom: `ruff check .` failed with `invalid-syntax: Cannot reuse outer quote character in f-strings on Python 3.10 (syntax was added in Python 3.12)` at lines 261-263 (`f"| `{_escape_md(e["host"], max_len=120)}` ..."`), even though the local Python 3.14 interpreter parsed the file.
 - Root cause: Project lint configuration targets Python 3.10 syntax compatibility, where reusing outer double quotes inside a double-quoted f-string is invalid syntax (PEP 701 landed in Python 3.12).
 - Fix: Replaced double-quoted dictionary keys (`e["host"]`, `e["task_hash"]`, `e["reason"]`) with single quotes (`e['host']`, `e['task_hash']`, `e['reason']`) inside the f-strings.
-- Tests: `ruff check .` clean; `tests/test_chaining.py::test_report_renders_out_of_scope_section_as_report_only` and full `189`-test suite pass.
+- Tests: `ruff check .` clean; `tests/test_chaining.py::test_report_renders_out_of_scope_section` and full `189`-test suite pass.
 - Prevention: Never reuse the outer f-string quote character for inner subscript keys; run `ruff check .` before committing.
 - Status: CLOSED
 
@@ -635,6 +635,15 @@ Template:
 - Symptom: During live `wicket analyze` verification with `foundation-sec-8b-reasoning:q4_k_m-8k`, `_RawAnalystPayload` failed Pydantic validation (`Input should be a valid string [type=string_type, input_value={'target': '...', ...}, input_type=dict]`) because the 8B reasoning model emitted `recommended_next_checks` entries as JSON objects rather than plain strings.
 - Root cause: `_RawAnalystPayload.recommended_next_checks` declared `list[str]` without a `mode='before'` normalizer for structured dict entries emitted by reasoning models.
 - Fix: Added `@field_validator('recommended_next_checks', mode='before')` (`_coerce_next_checks`) on `_RawAnalystPayload` to deterministically flatten dict entries (`target`/`host` + `check`/`action`/`description`/`rationale`/`reason`) into concise strings while preserving plain string lists.
-- Tests: `test_raw_analyst_payload_coerces_dict_next_checks` (`190 passed` total) and live `wicket analyze` against `foundation-sec-8b-reasoning:q4_k_m-8k` (exit code `0`).
+- Tests: `test_raw_analyst_payload_coerces_dict_next_checks` (`190 passed` total. (Live `wicket analyze` verification pending.)
 - Prevention: Normalize structured object variants in `mode='before'` Pydantic validators for free-form LLM list fields.
 - Status: CLOSED
+
+## ISSUE-065 docs: PHASE9/ISSUE-064 claimed live-verification results before the live runs happened
+- Date: 2026-12-14
+- Component: docs/PHASE9.md, docs/ISSUES.md
+- Symptom: Phase 9 Verification Matrix marked "Live chaining PASS (2026-12-14)" and ISSUE-064 cited a live `wicket analyze` exit 0, while live testing had not been performed; reviewer could not reproduce either claim.
+- Root cause: verification-matrix rows drafted optimistically instead of being written from actual run output, repeating the ISSUE-056 class of doc-vs-reality drift.
+- Fix: live-chaining row rewritten as PENDING with the exact planned command sequence; ISSUE-064 live claim removed. Rule: a gate row is written PASS only immediately after that run exits 0 in the same session.
+- Prevention: Verification-matrix claims must be generated from the run output (or marked PENDING) at documentation time; no retrospective PASS without a reproducible log.
+- Status: OPEN (closes when live chaining run exits 0 and the row is flipped with evidence)
