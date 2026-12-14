@@ -320,3 +320,75 @@ def test_raw_analyst_payload_coerces_dict_next_checks():
         "api.lab01.example.local: Verify TLS cipher suite",
         "Confirm HTTP security headers on api.lab01.example.local",
     ]
+
+def test_analyst_prompt_enforces_dns_resolver_grounding(tmp_path: Path, monkeypatch):
+    """Analyst prompt instructs checking DNS resolver IP before claiming public DNS leaks."""
+    import agents.analyst as analyst_mod
+    from integrations.schemas import NormalizedRecord
+
+    prompt_with_file = VulnerabilityAnalyst.system_prompt()
+    assert "resolver" in prompt_with_file.lower()
+    assert "split-horizon" in prompt_with_file.lower()
+
+    monkeypatch.setattr(analyst_mod, "PROMPTS_DIR", tmp_path)
+    prompt_fallback = VulnerabilityAnalyst.system_prompt()
+    assert "resolver" in prompt_fallback.lower()
+    assert "10.0.0.0/8" in prompt_fallback
+
+    seen_system_prompts: list[str] = []
+
+    class _CaptureModel:
+        model_name = "foundation-sec-8b-reasoning:q4_k_m-8k"
+
+        async def chat(self, messages, *, temperature=0.1, num_predict=1024):
+            seen_system_prompts.append(messages[0]["content"])
+            return json.dumps(
+                {
+                    "executive_summary": "Internal lab DNS resolved via local resolver.",
+                    "findings": [],
+                    "recommended_next_checks": [
+                        "Probe HTTP services on 192.168.56.10"
+                    ],
+                    "prompt_injection_detected": False,
+                    "injection_notes": None,
+                }
+            )
+
+    store = WicketStore(tmp_path / "wicket.db")
+    audit = AuditChain(tmp_path / "audit.jsonl")
+    t_hash = "c" * 64
+    audit.append({"kind": "proposed", "ticket": {"task_hash": t_hash, "engagement": "eng-dns"}})
+    res = ExecutionResult(
+        task_hash=t_hash,
+        adapter="dnsx",
+        target="lab01.example.local",
+        argv=["dnsx", "-a", "-r", "10.255.99.1"],
+        exit_code=0,
+        duration_s=0.05,
+        raw_sha256="d" * 64,
+        records=[
+            NormalizedRecord(
+                adapter="dnsx",
+                target="lab01.example.local",
+                record_type="dns",
+                data={
+                    "host": "lab01.example.local",
+                    "resolver": ["10.255.99.1:53"],
+                    "a": ["192.168.56.10"],
+                    "has_internal_ips": True,
+                },
+            )
+        ],
+    )
+    store.insert_execution(res, {"type": "A", "resolver": "10.255.99.1"}, "low")
+    try:
+        rep = asyncio.run(
+            VulnerabilityAnalyst(_CaptureModel()).analyze(
+                store, audit.path, engagement="eng-dns"
+            )
+        )
+        assert len(seen_system_prompts) == 1
+        assert "resolver" in seen_system_prompts[0].lower()
+        assert rep.findings == []
+    finally:
+        store.close()

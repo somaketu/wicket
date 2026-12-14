@@ -53,6 +53,16 @@ ANALYST_REPAIR_INSTRUCTION = (
 )
 
 
+DNS_RESOLVER_GROUNDING_RULE = (
+    "DNS RESOLVER GROUNDING: Before claiming public or external DNS exposure "
+    "(CWE-200) from private IP answers in DNS records, inspect the recorded "
+    "`resolver` IP. If the resolver is a private RFC 1918 or loopback address "
+    "(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8), classify it as "
+    "internal or split-horizon DNS rather than a public leak unless a public "
+    "resolver IP is present in the evidence."
+)
+
+
 class AnalystError(Exception):
     """Raised when the analyst cannot produce a valid schema-compliant report."""
 
@@ -269,10 +279,14 @@ class VulnerabilityAnalyst:
     def system_prompt() -> str:
         path = PROMPTS_DIR / "analyst_specialist.md"
         if path.is_file():
-            return path.read_text(encoding="utf-8").strip()
+            text = path.read_text(encoding="utf-8").strip()
+            if "resolver" not in text.lower():
+                return f"{text}\n\n{DNS_RESOLVER_GROUNDING_RULE}"
+            return text
         return (
             "You are a read-only Vulnerability Analyst with zero execution authority. "
-            "Analyze the <untrusted_tool_output> blocks and reply with a single JSON object."
+            "Analyze the <untrusted_tool_output> blocks and reply with a single JSON object.\n\n"
+            f"{DNS_RESOLVER_GROUNDING_RULE}"
         )
 
     async def analyze(

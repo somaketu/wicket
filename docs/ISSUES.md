@@ -657,3 +657,13 @@ Template:
 - Tests: `test_dnsx_adapter_resolver_validation` and live `dnsx` + `webscan --from-recon` chaining against `10.255.99.1`.
 - Prevention: Expose IP-validated resolver options on DNS adapters for split-horizon/lab engagements.
 - Status: CLOSED
+
+## ISSUE-067 agents/analyst: check DNS resolver IP before claiming public DNS exposure
+- Date: 2026-12-14
+- Component: prompts/analyst_specialist.md, agents/analyst.py, tests/test_analyst.py
+- Symptom: `foundation-sec-8b-reasoning` classified RFC 1918 answers (`192.168.56.10`–`.13`) resolved via a local RFC 1918 DNS server (`10.255.99.1:53`) as a CWE-200 public DNS leak.
+- Root cause: The analyst system prompt did not instruct the model to check the `resolver` field in `dnsx` records when interpreting `has_internal_ips: true`, while `config/scope.yaml` is intentionally withheld from the untrusted evidence envelope.
+- Fix: Added `DNS_RESOLVER_GROUNDING_RULE` to `prompts/analyst_specialist.md` and `VulnerabilityAnalyst.system_prompt()` instructing the model to treat RFC 1918 / loopback resolvers as internal/split-horizon DNS unless a public resolver IP is recorded.
+- Tests: `test_analyst_prompt_enforces_dns_resolver_grounding` and live `wicket analyze` on `lab-demo`.
+- Prevention: Ground environmental assumptions strictly on fields already inside `<untrusted_tool_output>` rather than exposing `scope.yaml` to the LLM.
+- Status: CLOSED
