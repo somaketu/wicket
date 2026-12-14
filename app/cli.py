@@ -376,6 +376,71 @@ def _print_steps(session) -> None:
             print(f"step {s.step}: DONE - {s.decision.summary}")
 
 
+def _prepare_chaining(gw, store, args):
+    """Tier 1 chaining (ISSUE-059): partition recon discoveries with gw.scope."""
+    from agents.chaining import build_discovery_envelope, partition_discoveries
+    from security.bootstrap import DEFAULT_AUDIT_PATH
+
+    audit_path = Path(args.audit) if getattr(args, "audit", None) else DEFAULT_AUDIT_PATH
+    partition = partition_discoveries(
+        store, audit_path, engagement=args.engagement, scope=gw.scope
+    )
+    envelope = build_discovery_envelope(partition, engagement=args.engagement)
+    return envelope, partition
+
+
+def _submit_chain_drafts(gw, partition, engagement: str) -> dict[str, int]:
+    """Queue deterministic httpx drafts through the gateway (never bypasses it)."""
+    from agents.chaining import draft_httpx_proposals
+
+    stats = {"queued": 0, "duplicate": 0, "refused": 0}
+    for draft in draft_httpx_proposals(partition, engagement=engagement):
+        verdict = gw.submit(draft)
+        if verdict.duplicate:
+            stats["duplicate"] += 1
+        elif verdict.allowed:
+            stats["queued"] += 1
+        else:
+            stats["refused"] += 1
+    return stats
+
+
+def _print_chain_summary(partition, stats: dict[str, int]) -> None:
+    print(
+        f"\nchaining (Tier 1): {len(partition.in_scope)} in-scope discovery(ies), "
+        f"{len(partition.out_of_scope)} out-of-scope, {len(partition.invalid)} invalid"
+    )
+    if partition.out_of_scope:
+        print("out-of-scope discoveries (report-only, never queued):")
+        for e in partition.out_of_scope[:10]:
+            print(f"  - {e['host']} ({e['reason']})")
+    if any(stats.values()):
+        print(
+            f"deterministic httpx drafts: {stats['queued']} queued, "
+            f"{stats['duplicate']} duplicate, {stats['refused']} refused"
+        )
+
+
+def _apply_from_recon(
+    gw, store, args, specialist: str, pre_messages: list[str]
+) -> None:
+    """Wire --from-recon into pre_messages and queue deterministic httpx drafts."""
+    if not getattr(args, "from_recon", False):
+        return
+    if specialist != "webscan":
+        print(
+            "warning: --from-recon chains recon discoveries into the "
+            "webscan specialist only; flag ignored",
+            file=sys.stderr,
+        )
+        return
+    chain_env, partition = _prepare_chaining(gw, store, args)
+    if chain_env:
+        pre_messages.append(chain_env)
+    draft_stats = _submit_chain_drafts(gw, partition, args.engagement)
+    _print_chain_summary(partition, draft_stats)
+
+
 async def cmd_run(cfg, args) -> int:
     """Orchestrated engagement: model proposes, gateway validates, human decides.
 
@@ -410,6 +475,8 @@ async def cmd_run(cfg, args) -> int:
         pre_messages, included = _collect_feedback(
             gw, store, args.engagement, pending
         )
+
+        _apply_from_recon(gw, store, args, specialist, pre_messages)
 
         routed_model = cfg.ollama.model_for(
             specialist, override=getattr(args, "model", None)
@@ -651,6 +718,16 @@ def _add_agent_parsers(sub) -> None:
     p.add_argument("--model", default=None, help="override routed Ollama model for this specialist")
     p.add_argument("--max-tokens", type=int, default=512, help="num_predict per decision")
     p.add_argument("--audit", default=None, help="audit log path override")
+    p.add_argument(
+        "--from-recon",
+        dest="from_recon",
+        action="store_true",
+        help=(
+            "Tier 1 chaining (ISSUE-059): inject ScopeChecker-verified recon "
+            "discoveries into the webscan prompt and queue deterministic httpx "
+            "draft proposals (webscan specialist only; nothing auto-executes)"
+        ),
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser(
@@ -731,6 +808,11 @@ def _add_agent_parsers(sub) -> None:
     p.add_argument("--audit", default=None, help="audit log path override")
     p.add_argument("--db", default=None, help="SQLite store path override")
     p.add_argument("--out", default=None, help="write Markdown report to file instead of stdout")
+    p.add_argument(
+        "--scope",
+        default=None,
+        help="scope.yaml path override for the out-of-scope discovery section",
+    )
     p.set_defaults(func=cmd_report)
 
 
@@ -807,10 +889,32 @@ def cmd_report(cfg, args) -> int:
     root = Path(__file__).resolve().parent.parent
     audit_path = Path(args.audit) if args.audit else root / "logs" / "audit.jsonl"
     db_path = args.db or _default_db_path()
+    out_of_scope = None
+    try:
+        from agents.chaining import ChainingError, partition_discoveries
+        from security.bootstrap import ScopeConfigError, load_scope
+        from storage.db import StorageError, WicketStore
+
+        scope = load_scope(args.scope)
+        chain_store = WicketStore(db_path)
+        try:
+            partition = partition_discoveries(
+                chain_store, audit_path, engagement=args.engagement, scope=scope
+            )
+            out_of_scope = partition.out_of_scope
+        finally:
+            chain_store.close()
+    except (ScopeConfigError, StorageError, ChainingError) as exc:
+        print(
+            f"warning: out-of-scope discovery section skipped ({exc})",
+            file=sys.stderr,
+        )
+
     md = generate_engagement_report(
         audit_path,
         db_path,
         engagement=args.engagement,
+        out_of_scope_discoveries=out_of_scope,
     )
     if args.out:
         out_path = Path(args.out)
