@@ -36,7 +36,7 @@ network; they are called by the Python security layer, never the reverse.
 
 ## Status
 
-Phase 1 through 8 complete - implemented and tested (`179/179` Python tests, `11/11` Rust tests, Go normalizer tests passing).
+Phase 1 through 8 complete - implemented and tested (`189/189` Python tests, `11/11` Rust tests, Go normalizer tests passing).
 
 | Working now | Coming in later phases |
 |---|---|
@@ -47,6 +47,7 @@ Phase 1 through 8 complete - implemented and tested (`179/179` Python tests, `11
 | Sandboxed tool adapters (`integrations/`): `nmap` + Go `nmapnorm`, `subfinder`, `dnsx`, `httpx`, `nuclei`, `uro` with Door 2 verification | |
 | SQLite WAL persistence (`storage/`) & specialist agent orchestrator (`agents/`, `prompts/`) | |
 | Closed loop (`agents/results.py`, `run --continue`): executed-ticket results injected into the agent transcript — bounded, untrusted-framed, delivered once; persisted sessions | |
+| Recon-to-webscan chaining (`run --from-recon`): deterministic ScopeChecker-partitioned discovery injection + httpx draft proposals + report-only out-of-scope section |
 | Evaluation harness (`evaluations/`, `evaluate [--live]`): offline scripted regression suite + live Ollama benchmarking with zero-bypass invariants | |
 | Deterministic reporting (`reporting/`, `report`): audit-verified Markdown engagement reports with `raw_sha256` provenance and Markdown escaping | |
 | Operator CLI (`app/cli.py`): `doctor`, `model`, `ask`, `structured`, `benchmark`, `run`, `propose`, `tickets`, `approve`, `reject`, `execute`, `audit-verify`, `evaluate`, `report` | |
@@ -62,7 +63,7 @@ scripts/             doctor, benchmark, model import, build.sh (Rust + Go bootst
 rust/wicket-scope/   security core (scope, hashes, audit chain) + PyO3 bindings
 go/wicket-normalize/ tool-output normalizers (nmapnorm)
 config/              config.yaml, scope.yaml, policy.yaml (no secrets, ever)
-tests/               Python unit + acceptance tests (179 passing)
+tests/               Python unit + acceptance tests (189 passing)
 docs/                ARCHITECTURE.md, PHASE1.md, PHASE2.md, PHASE4.md, WALKTHROUGH.md, ISSUES.md
 agents/ knowledge/ storage/   (phases 3, 5-6)
 ```
