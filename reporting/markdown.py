@@ -33,7 +33,7 @@ def _escape_md(value: Any, *, max_len: int = 240) -> str:
     raw = str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ").strip()
     if len(raw) > max_len:
         raw = raw[: max_len - 3] + "..."
-    for ch in ("\\", "`", "|", "<", ">", "[", "]"):
+    for ch in ("\\", "`", "|", "<", ">", "[", "]", "*", "_"):
         raw = raw.replace(ch, f"\\{ch}")
     return raw or "-"
 
