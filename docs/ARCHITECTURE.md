@@ -263,3 +263,9 @@ than patched later.
 
 ### Execution-Surface Invariant (2026-12-14)
 - **Rule:** Every execution-capable surface (new adapter, flag validator, or chaining path) must ship with a matching threat-model note in this document and a matching negative/bypass test in `tests/` before merge. Read-only synthesis specialists (`agents/analyst.py`) must remain structurally isolated from `ApprovalGateway` and adapter registries (`execution_authority: none`).
+
+### R14 - Untrusted Discovery Chaining (2026-12-14, Tier 1)
+- **Rule:** recon output (subfinder/dnsx) is attacker-influenced external data (R3). Chaining (`wicket run --specialist webscan --from-recon`) is deterministic code with zero LLM calls: it partitions SQLite discoveries through the SAME Rust ScopeChecker instance the gateway enforces. Only in-scope hosts reach the webscan prompt (bounded `<untrusted_recon_discoveries>` envelope); out-of-scope hosts are report-only and never actionable. Wildcards are operator-authored scope policy, never discovered data.
+- **Deterministic drafts:** "code proposes, human disposes" - httpx fingerprint drafts for in-scope discoveries are queued through ApprovalGateway (same scope/policy/risk/hash pipeline as model proposals; duplicate submissions deduplicated per ISSUE-024). Enumeration breadth does not depend on model accuracy.
+- **No authorization mutation:** scope.yaml stays operator-authored. Tier 2 (operator-approved scope-expansion tickets, `scope-approve`) is deliberately deferred; if implemented it would require its own threat model, negative tests, hostname canonicalization (never writing wildcards), and a chain-verified link between approvals and config writes.
+- **Negative/bypass tests:** `tests/test_chaining.py` proves poisoned discovery data never reaches the webscan envelope, delimiter-breakout hostnames are dropped at canonicalization, and out-of-scope proposals are refused at the scope gate independently of chaining.
