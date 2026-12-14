@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -80,6 +81,15 @@ class DnsxArgs(BaseModel):
 
     type: Literal["A", "AAAA", "CNAME", "MX", "TXT", "NS"] = "A"
     threads: int = Field(default=25, ge=1, le=100)
+    resolver: str | None = None
+
+    @field_validator("resolver")
+    @classmethod
+    def _validate_resolver_ip(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        ipaddress.ip_address(value)
+        return value
 
 
 class DnsxAdapter(BaseAdapter):
@@ -96,6 +106,8 @@ class DnsxAdapter(BaseAdapter):
         exe = resolve_binary(self._binary, prefer_go_bin=True)
         flag = f"-{args.type.lower()}"
         argv = [exe, "-j", "-silent", "-t", str(args.threads), flag]
+        if args.resolver:
+            argv.extend(["-r", args.resolver])
         return argv, f"{target}\n".encode()
 
     async def normalize(

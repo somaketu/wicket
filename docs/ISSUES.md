@@ -646,4 +646,14 @@ Template:
 - Root cause: verification-matrix rows drafted optimistically instead of being written from actual run output, repeating the ISSUE-056 class of doc-vs-reality drift.
 - Fix: live-chaining row rewritten as PENDING with the exact planned command sequence; ISSUE-064 live claim removed. Rule: a gate row is written PASS only immediately after that run exits 0 in the same session.
 - Prevention: Verification-matrix claims must be generated from the run output (or marked PENDING) at documentation time; no retrospective PASS without a reproducible log.
-- Status: OPEN (closes when live chaining run exits 0 and the row is flipped with evidence)
+- Status: CLOSED (live chaining sequence executed 2026-12-14, exit 0, audit-verify clean)
+
+## ISSUE-066 integrations/recon: support IP-validated custom resolver in DnsxAdapter
+- Date: 2026-12-14
+- Component: integrations/recon.py, tests/test_chaining.py
+- Symptom: `dnsx` returned empty output (`e3b0c44298fc1c14...`) against local/split-horizon lab zones (`*.lab01.example.local`) even when `/etc/resolv.conf` pointed to a local `dnsmasq` server.
+- Root cause: ProjectDiscovery `dnsx` ignores `/etc/resolv.conf` by default and queries public resolvers (`1.1.1.1`/`8.8.8.8`) unless `-r <ip>` is supplied, while `DnsxArgs` (`extra='forbid'`) had no `resolver` field.
+- Fix: Added optional `resolver: str | None = None` to `DnsxArgs` validated strictly via `ipaddress.ip_address` and passed as `-r <ip>` in `DnsxAdapter.build_command`.
+- Tests: `test_dnsx_adapter_resolver_validation` and live `dnsx` + `webscan --from-recon` chaining against `10.255.99.1`.
+- Prevention: Expose IP-validated resolver options on DNS adapters for split-horizon/lab engagements.
+- Status: CLOSED

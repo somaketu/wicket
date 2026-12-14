@@ -264,3 +264,21 @@ def test_cli_parsers_accept_from_recon_and_scope_flags():
     assert report_args.scope is None
     report_args2 = parser.parse_args(["report", "--scope", "/tmp/scope.yaml"])
     assert report_args2.scope == "/tmp/scope.yaml"
+
+def test_dnsx_adapter_resolver_validation():
+    import pytest
+    from pydantic import ValidationError
+
+    from integrations.recon import DnsxAdapter, DnsxArgs
+
+    adapter = DnsxAdapter()
+    argv_default, _ = adapter.build_command("lab01.example.local", DnsxArgs())
+    assert "-r" not in argv_default
+
+    argv_custom, _ = adapter.build_command(
+        "lab01.example.local", DnsxArgs(type="A", resolver="10.255.99.1")
+    )
+    assert argv_custom[-2:] == ["-r", "10.255.99.1"]
+
+    with pytest.raises(ValidationError):
+        DnsxArgs(resolver="10.255.99.1 -o /tmp/evil")
