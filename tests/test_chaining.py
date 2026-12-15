@@ -542,7 +542,8 @@ def test_httpx_to_nuclei_chaining_partitions_and_drafts_high_risk_tickets(tmp_pa
         assert verdict.allowed is True
         assert verdict.stage == "queued"
         assert verdict.ticket is not None
-        assert verdict.ticket.risk.level.value == "medium"  # ISSUE-070: policy.yaml deliberately caps nuclei at medium (active-scan ceiling, same as nmap)
+        # ISSUE-070: policy.yaml caps nuclei at medium (active-scan ceiling, same as nmap)
+        assert verdict.ticket.risk.level.value == "medium"
     finally:
         store.close()
 
