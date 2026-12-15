@@ -6,7 +6,8 @@ Connect the two specialist phases into a single operator workflow without lettin
 
 ## 2. Delivered Components
 
-- **`agents/chaining.py`**: deterministic extraction of subfinder/dnsx discoveries from SQLite (engagement-scoped via the AuditChain), hostname canonicalization (wildcards and garbage dropped), partition through the gateway's own ScopeChecker instance, bounded `<untrusted_recon_discoveries>` envelope (max 50 hosts), and deterministic httpx draft proposals (max 25 per run) with fixed justifications.
+- **`agents/chaining.py` (ISSUE-069/070 extensions)**: extraction now spans subfinder/dnsx subdomains, nmap `host_ports` (open tcp/udp/sctp, deduped) and httpx `http_service` records (failed probes excluded, status/scheme validated); envelope gains glyph-escaped `<discovered_service>` / `<discovered_http_service>` entries; deterministic `draft_nuclei_proposals` queues one nuclei scan (risk=medium per policy.yaml) per live in-scope HTTP host through the gateway; split-identifier veto rejects any record whose attached IP is excluded even when the hostname is in scope.
+- **`agents/chaining.py` (base, ISSUE-059)**: deterministic extraction of subfinder/dnsx discoveries from SQLite (engagement-scoped via the AuditChain), hostname canonicalization (wildcards and garbage dropped), partition through the gateway's own ScopeChecker instance, bounded `<untrusted_recon_discoveries>` envelope (max 50 hosts), and deterministic httpx draft proposals (max 25 per run) with fixed justifications.
 - **`wicket run --specialist webscan --from-recon`**: injects the envelope as a pre-message and queues drafts through ApprovalGateway; nothing auto-executes. `wicket report --scope <path>` renders out-of-scope discoveries as a report-only section (R14: never actionable).
 - **Zero LLM calls in the chaining path**: model judgment is reserved for targeted follow-up proposals; enumeration breadth is now independent of model accuracy.
 
@@ -14,7 +15,7 @@ Connect the two specialist phases into a single operator workflow without lettin
 
 | Layer | Command | Result |
 |---|---|---|
-| Python suite | `python3 -m pytest tests/ -q` | `190 passed` (10 new chaining tests incl. negative/bypass coverage) |
+| Python suite | `python3 -m pytest tests/ -q` | `196 passed` (Tier 1 chaining incl. negative/bypass coverage) |
 | Rust core | `cargo test` (rust/wicket-scope) | `11 passed` |
 | Go normalizer | `go test ./...` | PASS |
 | Lint | `ruff check .` | clean |
