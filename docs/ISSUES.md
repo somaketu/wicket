@@ -687,3 +687,13 @@ Template:
 - Tests: `test_nmap_service_chaining_partitions_and_drafts_web_ports` in `tests/test_chaining.py`.
 - Prevention: Require every host/IP identifier attached to multi-field discovery records to pass `ScopeChecker` before entering the prompt envelope or deterministic draft queue.
 - Status: CLOSED
+
+## ISSUE-070 agents/chaining: extend Tier 1 chaining to httpx live-HTTP discoveries + deterministic nuclei drafts
+- Date: 2026-12-14
+- Component: agents/chaining.py, app/cli.py, tests/test_chaining.py, prompts/webscan_specialist.md
+- Symptom: after ISSUE-069 (nmap ports), the chain stopped one hop too early - confirmed live HTTP services discovered by httpx produced no follow-up. Also the initial test asserted nuclei drafts at risk=high while policy.yaml caps nuclei at medium.
+- Root cause: missing increment; plus the test/docstring asserted a risk level that contradicted the gateway's own policy classification (caught in independent review before merge - the gateway is the source of truth for risk, never docstrings).
+- Fix: partition_discoveries now ingests httpx `http_service` records (validated status/scheme/port, failed probes excluded); envelope gains bounded `<discovered_http_service>` entries with glyph-escaped title/server/tech attrs; draft_nuclei_proposals drafts one nuclei scan per live in-scope host through the normal gateway pipeline (risk=medium, awaiting_approval); webscan prompt gains the bare-host target rule. Test expectation corrected to medium.
+- Tests: test_httpx_to_nuclei_chaining_partitions_and_drafts_high_risk_tickets (renamed coverage: failed/out-of-scope exclusion, envelope containment, gateway queue), test_webscan_prompt_enforces_bare_host_target_rule, test_dnsx_adapter_resolver_validation (ISSUE-066).
+- Prevention: any test asserting a gateway classification must be derived from the actual policy rules (or the assertion is written after reading the verdict), not from what the feature "feels like" it should be.
+- Status: CLOSED

@@ -24,6 +24,8 @@ validated by a policy gateway and a human decides whether it runs.
    or when the remaining work needs tools you do not have — reply with
    `done` and an honest summary of what was queued.
 
+6. **Bare hostname or IP in `target` only.** Always set `target` to a non-empty bare hostname or IPv4/IPv6 address (e.g., `"192.168.56.10"` or `"api.lab01.example.local"`). NEVER include `http://`, `https://`, `:port`, or `/path` in `target` — ScopeChecker will refuse it. Put port numbers in `args.ports` (e.g., `{"ports": "8080", "tech_detect": true}`).
+
 ## Honesty constraints
 
 - You have NO knowledge of execution results unless they are explicitly fed

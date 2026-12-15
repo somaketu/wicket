@@ -389,34 +389,55 @@ def _prepare_chaining(gw, store, args):
     return envelope, partition
 
 
-def _submit_chain_drafts(gw, partition, engagement: str) -> dict[str, int]:
-    """Queue deterministic httpx drafts through the gateway (never bypasses it)."""
-    from agents.chaining import draft_httpx_proposals
+def _submit_chain_drafts(gw, partition, engagement: str) -> dict[str, dict[str, int]]:
+    """Queue deterministic httpx and nuclei drafts through the gateway (never bypasses it)."""
+    from agents.chaining import draft_httpx_proposals, draft_nuclei_proposals
 
-    stats = {"queued": 0, "duplicate": 0, "refused": 0}
-    for draft in draft_httpx_proposals(partition, engagement=engagement):
-        verdict = gw.submit(draft)
-        if verdict.duplicate:
-            stats["duplicate"] += 1
-        elif verdict.allowed:
-            stats["queued"] += 1
-        else:
-            stats["refused"] += 1
+    stats: dict[str, dict[str, int]] = {
+        "httpx": {"queued": 0, "duplicate": 0, "refused": 0},
+        "nuclei": {"queued": 0, "duplicate": 0, "refused": 0},
+    }
+    for tool, drafts in (
+        ("httpx", draft_httpx_proposals(partition, engagement=engagement)),
+        ("nuclei", draft_nuclei_proposals(partition, engagement=engagement)),
+    ):
+        for draft in drafts:
+            verdict = gw.submit(draft)
+            if verdict.duplicate:
+                stats[tool]["duplicate"] += 1
+            elif verdict.allowed:
+                stats[tool]["queued"] += 1
+            else:
+                stats[tool]["refused"] += 1
     return stats
 
 
-def _print_chain_summary(partition, stats: dict[str, int]) -> None:
+def _print_chain_summary(partition, stats: dict[str, dict[str, int]]) -> None:
     svcs = getattr(partition, "services", [])
-    svc_note = f", {len(svcs)} open service(s)" if svcs else ""
+    http_svcs = getattr(partition, "http_services", [])
+    notes: list[str] = []
+    if svcs:
+        notes.append(f"{len(svcs)} open service(s)")
+    if http_svcs:
+        notes.append(f"{len(http_svcs)} live HTTP service(s)")
+    extra_note = f", {', '.join(notes)}" if notes else ""
     print(
-        f"\nchaining (Tier 1): {len(partition.in_scope)} in-scope discovery(ies){svc_note}, "
+        f"\nchaining (Tier 1): {len(partition.in_scope)} in-scope discovery(ies){extra_note}, "
         f"{len(partition.out_of_scope)} out-of-scope, {len(partition.invalid)} invalid"
     )
     if partition.out_of_scope:
         print("out-of-scope discoveries (report-only, never queued):")
         for e in partition.out_of_scope[:10]:
             print(f"  - {e['host']} ({e['reason']})")
-    if any(stats.values()):
+    if "httpx" in stats or "nuclei" in stats:
+        for tool in ("httpx", "nuclei"):
+            tstats = stats.get(tool, {})
+            if any(tstats.values()):
+                print(
+                    f"deterministic {tool} drafts: {tstats['queued']} queued, "
+                    f"{tstats['duplicate']} duplicate, {tstats['refused']} refused"
+                )
+    elif any(stats.values()):
         print(
             f"deterministic httpx drafts: {stats['queued']} queued, "
             f"{stats['duplicate']} duplicate, {stats['refused']} refused"
