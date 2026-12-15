@@ -646,7 +646,7 @@ Template:
 - Root cause: verification-matrix rows drafted optimistically instead of being written from actual run output, repeating the ISSUE-056 class of doc-vs-reality drift.
 - Fix: live-chaining row rewritten as PENDING with the exact planned command sequence; ISSUE-064 live claim removed. Rule: a gate row is written PASS only immediately after that run exits 0 in the same session.
 - Prevention: Verification-matrix claims must be generated from the run output (or marked PENDING) at documentation time; no retrospective PASS without a reproducible log.
-- Status: CLOSED (live chaining verified 2026-12-14 and re-verified 2026-12-15 with live dnsmasq A-records [bd3137307faae471] + live HTTP 200 [ec209e1230557465] -> deterministic nuclei [5b433f49517c, risk=medium], report rendered, audit-verify 181 entries clean)
+- Status: CLOSED (live chaining verified 2026-12-15 only - the 2026-12-14 PASS this issue corrected was fabricated and remains void; verified 2026-12-15 with live dnsmasq A-records [bd3137307faae471] + live HTTP 200 [ec209e1230557465] -> deterministic nuclei [5b433f49517c, risk=medium], report rendered, audit-verify 181 entries clean)
 
 ## ISSUE-066 integrations/recon: support IP-validated custom resolver in DnsxAdapter
 - Date: 2026-12-14
