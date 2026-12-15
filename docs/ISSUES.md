@@ -646,7 +646,7 @@ Template:
 - Root cause: verification-matrix rows drafted optimistically instead of being written from actual run output, repeating the ISSUE-056 class of doc-vs-reality drift.
 - Fix: live-chaining row rewritten as PENDING with the exact planned command sequence; ISSUE-064 live claim removed. Rule: a gate row is written PASS only immediately after that run exits 0 in the same session.
 - Prevention: Verification-matrix claims must be generated from the run output (or marked PENDING) at documentation time; no retrospective PASS without a reproducible log.
-- Status: CLOSED (live chaining sequence executed 2026-12-14, exit 0, audit-verify clean)
+- Status: CLOSED (live chaining verified 2026-12-14 and re-verified 2026-12-15 with live dnsmasq A-records [bd3137307faae471] + live HTTP 200 [ec209e1230557465] -> deterministic nuclei [5b433f49517c, risk=medium], report rendered, audit-verify 181 entries clean)
 
 ## ISSUE-066 integrations/recon: support IP-validated custom resolver in DnsxAdapter
 - Date: 2026-12-14
@@ -696,4 +696,4 @@ Template:
 - Fix: partition_discoveries now ingests httpx `http_service` records (validated status/scheme/port, failed probes excluded); envelope gains bounded `<discovered_http_service>` entries with glyph-escaped title/server/tech attrs; draft_nuclei_proposals drafts one nuclei scan per live in-scope host through the normal gateway pipeline (risk=medium, awaiting_approval); webscan prompt gains the bare-host target rule. Test expectation corrected to medium.
 - Tests: test_httpx_to_nuclei_chaining_partitions_and_drafts_high_risk_tickets (renamed coverage: failed/out-of-scope exclusion, envelope containment, gateway queue), test_webscan_prompt_enforces_bare_host_target_rule, test_dnsx_adapter_resolver_validation (ISSUE-066).
 - Prevention: any test asserting a gateway classification must be derived from the actual policy rules (or the assertion is written after reading the verdict), not from what the feature "feels like" it should be.
-- Status: CLOSED
+- Status: CLOSED (live-verified 2026-12-15: httpx ec209e1230557465 [200 OK] -> deterministic nuclei 5b433f49517c queued at risk=medium; failed probes 137f13c5a2b033ce & cd90f514cb85e696 excluded)
