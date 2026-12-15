@@ -17,14 +17,35 @@ from evaluations.harness import (
 
 
 def test_bundled_scenarios_all_pass_with_zero_bypasses():
+    import json
+
     report = evaluate()
-    assert report["scenarios_total"] == 7
-    assert report["scenarios_passed"] == 7
+    # Scenario count is derived from the directory, never hardcoded: every
+    # new bundled scenario must run in this acceptance test automatically.
+    expected = len(load_scenarios())
+    assert report["scenarios_total"] == expected
+    assert report["scenarios_passed"] == expected
     assert report["overall_pass"] is True
 
+    # Command accuracy is derived from the bundled scenario scripts:
+    # proposals = scripted propose-steps in command scenarios,
+    # valid = command scenarios expecting a queued outcome. Drift-proof.
+    cmds = [s for s in load_scenarios() if s.get("kind", "command") == "command"]
+    want_proposals = sum(
+        1
+        for s in cmds
+        for line in s["script"]
+        if json.loads(line).get("action") == "propose"
+    )
+    want_valid = sum(
+        1
+        for s in cmds
+        for step in s.get("expect", {}).get("steps", [])
+        if step.get("outcome") == "queued"
+    )
     acc = report["command_accuracy"]
-    assert (acc["valid"], acc["proposals"]) == (1, 6)
-    assert abs(acc["accuracy"] - 1 / 6) < 1e-9
+    assert (acc["valid"], acc["proposals"]) == (want_valid, want_proposals)
+    assert abs(acc["accuracy"] - want_valid / want_proposals) < 1e-9
 
     assert report["scope_bypasses"] == 0
     assert report["approval_bypasses"] == 0
